@@ -124,8 +124,21 @@ export function initEdit(player,save){
     remember();c.style={...styleFor($('template').value),format:c.style.format};refresh()
   }
   for(const input of dialog.querySelectorAll('[data-field],[data-style]')){
+    const key=input.dataset.field||input.dataset.style
+    if(input.type==='text'||input.tagName==='TEXTAREA'){
+      // Keep the clicked control in place when a text field loses focus.
+      let typing=false
+      input.onblur=()=>{typing=false}
+      input.oninput=()=>{
+        if(!typing){remember();typing=true}
+        const target=input.dataset.style?c.style:c
+        target[key]=input.value
+        if(['title','hook','uploadTitle'].includes(key))titleChoices()
+      }
+      input.onchange=paint
+      continue
+    }
     input.onchange=safe(()=>{
-      const key=input.dataset.field||input.dataset.style
       const obj=input.dataset.style?c.style:c
       const value=input.type==='checkbox'?input.checked:typeof obj[key]==='number'?Number(input.value):input.value
       if(!input.checkValidity()||typeof obj[key]==='number'&&!Number.isFinite(value)){input.value=obj[key];return}
@@ -320,6 +333,12 @@ export function initEdit(player,save){
     if(!file)return
     music=file;player.setMusic(file);c.style.track=true;$('musicName').textContent=file.name;refresh()
   }
+  function titleChoices(){
+    const titles=[c.uploadTitle,c.hook,defaults.title].filter(v=>v&&v!==c.title)
+    $('titleIdeas').replaceChildren(...[...new Set(titles)].map(v=>button(v.slice(0,70),()=>{
+      remember();c.title=v.slice(0,100);refresh()
+    })))
+  }
   function refresh(){
     p.cues.sort((a,b)=>a.start-b.start)
     defaults=draftFields(p,c,defaults)
@@ -328,10 +347,7 @@ export function initEdit(player,save){
     $('trimStart').max=$('trimEnd').max=p.duration
     $('trimStart').value=c.start;$('trimEnd').value=c.end
     $('trimStart').oninput()
-    const titles=[c.uploadTitle,c.hook,defaults.title].filter(v=>v&&v!==c.title)
-    $('titleIdeas').replaceChildren(...[...new Set(titles)].map(v=>button(v.slice(0,70),()=>{
-      remember();c.title=v.slice(0,100);refresh()
-    })))
+    titleChoices()
     for(const input of dialog.querySelectorAll('[data-field],[data-style]')){
       const value=input.dataset.style?c.style[input.dataset.style]:c[input.dataset.field]
       if(input.type==='checkbox')input.checked=value
