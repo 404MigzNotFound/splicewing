@@ -195,3 +195,12 @@ progress{margin:18px 0 0;width:100%;accent-color:var(--acid)}
 #rankStatus{white-space:normal}
 @media(max-width:1140px){#layoutChoices{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:880px) and (min-width:610px){#layoutChoices{grid-template-columns:repeat(6,minmax(0,1fr))}}
+
+.cloudPanel{padding:11px 13px;border-radius:10px;background:#11161c;border:1px solid #374451}
+.cloudPanel summary{font-size:13px;line-height:1.7}
+#serviceBadge{float:right;color:var(--acid);font-size:12px}
+#showService{border:0;color:var(--acid);padding:0;background:none}
+#serviceSettings{margin-top:13px}
+#serviceSettings input{background:#1c222a}
+#serviceSettings .row{gap:12px;align-items:center}
+#serviceState{color:var(--blue)}

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Splicewing Studio · Projects and publishing</title>
-<link rel="icon" href="wing.svg"><link rel="stylesheet" href="production.css?v=5">
-<script type="module" src="production.js?v=5"></script>
+<link rel="icon" href="wing.svg"><link rel="stylesheet" href="production.css?v=6">
+<script type="module" src="production.js?v=6"></script>
 </head>
 <body>
 <header><a href="./" class="brand"><img src="wing.svg" width="32" height="32" alt=""> Splicewing <span>STUDIO</span></a>
@@ -18,6 +18,10 @@
 <div class="split">
 <div class="panel">
 <h2>New project</h2>
+<details class="cloudPanel" id="cloudPanel" hidden>
+<summary>Hosted service <span id="serviceBadge">Connect</span></summary>
+<div id="serviceForm"></div>
+</details>
 <div class="drop" id="drop"><label>Drop a video here or choose a file<input type="file" accept="video/*,.mkv,.mov,.m4v" id="media"></label>
 <p>MP4, WebM, MOV, MKV or M4V · up to 4 GB</p></div>
 <label>Video or live link<input id="link" type="url" placeholder="YouTube, Twitch or Kick"></label>
@@ -67,7 +71,7 @@
 <label>Long recordings<select id="scan"><option value="auto">Fast after 2 hours</option><option value="fast">Fast scan</option><option value="full">Full transcript</option></select></label>
 <label>Clip selection<select id="provider"></select></label></div>
 <p id="providerHelp">Optional AI providers receive transcript excerpts. Browser speech downloads Whisper Tiny on first use.</p>
-<p id="providerSetup" hidden>Groq needs the <a href="http://127.0.0.1:4178/studio.html" target="_blank" rel="noopener">local Studio</a> running with GROQ_API_KEY. <a href="https://github.com/404MigzNotFound/splicewing#local-companion" target="_blank" rel="noopener">Setup guide ↗</a></p>
+<p id="providerSetup" hidden>Enable Groq in your <button type="button" id="showService">hosted service</button>.</p>
 </div>
 <div class="panel"><h2>Project history</h2><div id="history"></div><p>Projects and finished videos are saved in this browser. Download important exports before clearing site data.</p></div>
 </div>

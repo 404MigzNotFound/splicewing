@@ -1,3 +1,4 @@
+import {online,serviceForm,hasRanking} from './cloud.js'
 import {clock,clamp,srt} from './clips.js'
 import {overlaps,cleanCaptions} from './planner.js'
 import {draw} from './drawing.js'
@@ -175,14 +176,43 @@ providerOptions()
 $('provider').onchange=()=>{
   $('providerHelp').textContent=$('provider').value==='local'?'Local picks use scenes, sound and any captions.':$('provider').value+' receives transcript excerpts for ranking. Without captions Studio first transcribes locally. API charges may apply.'
 }
-for(const node of document.querySelectorAll('.localHelp')){
-  if(local)node.textContent='Local edition · link imports require yt-dlp and FFmpeg. Advanced speech needs faster-whisper.'
-  else{
-    node.textContent='Files and demo work here. Link import, long-form speech and YouTube uploads use the '
-    const a=el('a','local companion ↗')
-    a.href='https://github.com/404MigzNotFound/splicewing#local-companion';a.target='_blank';a.rel='noopener'
-    node.append(a)
+function setConnection(){
+  const connected=online()
+  providers=hasRanking()?['GROQ']:[]
+  providerOptions()
+  $('writer').replaceChildren(new Option('Local titles','local'))
+  if(hasRanking())$('writer').add(new Option('Groq','GROQ'))
+  $('serviceBadge').textContent=connected?(hasRanking()?'YouTube + Groq':'YouTube'):'Connect'
+  $('rangeSeconds').max=180
+  $('link').placeholder='YouTube video or completed replay'
+  $('sourceMode').value='video'
+  $('sourceMode').parentElement.hidden=$('liveSeconds').parentElement.hidden=true
+  const help=document.querySelector('#projects .localHelp')
+  help.textContent=connected?'Hosted imports use the first 90 seconds by default. Select a section from 10 to 180 seconds. The service deletes its copy after transfer.':'For YouTube imports, connect your hosted service above. You can also pair a link with a matching file.'
+  $('provider').onchange()
+  if(connected){
+    $('cloudPanel').open=false
+    if(!$('media').files.length&&!selectedFile){
+      $('importRange').checked=true
+      $('importRange').onchange()
+    }
+  }else{
+    $('importRange').checked=false
+    $('importRange').onchange()
   }
+}
+function showService(){
+  $('cloudPanel').open=true
+  $('cloudPanel').scrollIntoView({block:'center'})
+  ;($('serviceUrl').value?$('serviceToken'):$('serviceUrl')).focus()
+}
+$('showService').onclick=showService
+if(local){
+  for(const node of document.querySelectorAll('.localHelp'))node.textContent='Local edition · link imports require yt-dlp and FFmpeg. Advanced speech needs faster-whisper.'
+  $('providerSetup').textContent='Set GROQ_API_KEY on the server to enable Groq.'
+}else{
+  $('cloudPanel').hidden=false
+  document.querySelector('#flows .localHelp').textContent='The hosted service imports recordings and ranks clips. It never posts to your channel.'
 }
 async function navigate(id){
   if(id!=='review')releasePreviewUrls()
@@ -244,6 +274,10 @@ function opts(){
 }
 async function create(settings,media,signal,step){
   const previous=p
+  if(!local&&!online()&&!settings.demo&&settings.url&&!media){
+    showService()
+    throw Error('Connect the hosted service to import a video link.')
+  }
   if(settings.rangeSeconds!==undefined&&!settings.demo){
     if(media||!settings.url)throw Error('For a partial import, use a recorded link without a local file.')
     if(!['rangeStart','rangeSeconds'].every(id=>$(id).checkValidity()&&Number.isInteger($(id).valueAsNumber)))throw Error('Check the start time and section duration.')
@@ -266,9 +300,12 @@ async function create(settings,media,signal,step){
 }
 $('create').onclick=safe(()=>busy('Finding clips',(s,n)=>create(opts(),selectedFile||$('media').files[0],s,n)))
 $('try').onclick=safe(()=>busy('Preparing demo',(s,n)=>create({...opts(),name:'Afterglow',url:'',context:'',subs:null,demo:true,autoRender:false,model:'off',provider:'local',count:3,target:0},null,s,n)))
-$('media').onchange=()=>{selectedFile=null}
+function usingFile(){
+  if(!local&&$('importRange').checked){$('importRange').checked=false;$('importRange').onchange()}
+}
+$('media').onchange=()=>{selectedFile=null;if($('media').files.length)usingFile()}
 $('drop').ondragover=e=>e.preventDefault()
-$('drop').ondrop=e=>{e.preventDefault();selectedFile=e.dataTransfer.files[0];if(selectedFile)$('drop').querySelector('p').textContent=selectedFile.name}
+$('drop').ondrop=e=>{e.preventDefault();usingFile();selectedFile=e.dataTransfer.files[0];if(selectedFile)$('drop').querySelector('p').textContent=selectedFile.name}
 $('attachSource').onchange=safe(async()=>{
   const next=$('attachSource').files[0]
   if(!next)return
@@ -569,6 +606,7 @@ for(const kind of ['recap','countdown'])$(kind).onclick=safe(async()=>{
 })
 async function runScript(script,signal,step){
   let mode=script.mode
+  if(script.url&&mode==='auto'&&!local)mode='video'
   if(script.url&&mode==='auto'){
     step('Checking whether the source is live…')
     mode=(await api('detect',{url:script.url,authorized:true},signal)).mode
@@ -576,7 +614,7 @@ async function runScript(script,signal,step){
   const total=script.url&&mode==='live'?script.segments:1
   let next,remaining=script.max
   const provider=script.provider||'local'
-  if(provider!=='local'&&!providers.includes(provider))throw Error('Configure '+provider+' in the local companion before running this workflow.')
+  if(provider!=='local'&&!providers.includes(provider))throw Error('Connect '+provider+' in Projects before running this workflow.')
   const options={...script,mode,authorized:true,provider,target:0,scan:'auto',language:'auto',requireProvider:true}
   const prefetch=()=>acquire(options,signal).then(file=>({file}),error=>({error}))
   for(let i=0;i<total&&remaining>0;i++){
@@ -619,6 +657,7 @@ async function boot(){
     providerOptions()
     for(const name of providers)$('writer').add(new Option(name,name))
   }
+  if(!local)serviceForm($('serviceForm'),setConnection)
   await publisher.setup()
   const id=location.hash.slice(1)
   if(/^youtube=[a-zA-Z0-9_-]{11}$/.test(id)){

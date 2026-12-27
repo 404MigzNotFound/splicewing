@@ -146,8 +146,8 @@
     <h2>Clip a YouTube video</h2>
     <p>Pair a video, Short or archived stream with its original file. With just subtitles, you can plan clips and review timestamps on YouTube.</p>
     <label>YouTube URL<input type="url" id="ytUrl" required placeholder="https://www.youtube.com/watch?v=…"></label>
-    <button id="studioLink" type="button">Import link in local Studio ↗</button>
-    <p>For direct link imports, start the local companion first. This opens Studio with the link ready for review.</p>
+    <button id="studioLink" type="button">Import link in Studio ↗</button>
+    <p>Open Studio with your link and connect the hosted service there. For the quick editor, choose a matching file below.</p>
     <label>Source video or timed captions<input type="file" id="ytSource" required accept="video/*,.vtt,.srt"></label>
     <p>Use your own recording or <a href="https://support.google.com/youtube/answer/56100" target="_blank" rel="noopener">download your upload in Studio ↗</a>. Choose a matching file to use the quick editor.</p>
     <p id="ytError" role="alert"></p>
@@ -163,10 +163,11 @@
 </dialog>
 <dialog id="groqDialog">
   <h2>Connect Groq</h2>
+  <div id="quickService" hidden></div><div id="deviceService">
   <p>Use the local edition with Node.js 24. Start it with <code>GROQ_API_KEY</code> in your environment and run <code>node server.mjs</code> from the project folder.</p>
   <p>Open the local editor and enable ranking there. Only selected candidate excerpts go to Groq. Keep your key out of public files.</p>
   <p><a href="https://github.com/404MigzNotFound/splicewing#groq" target="_blank" rel="noopener">Setup guide ↗</a> · <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq keys ↗</a></p>
-  <div class="row"><button data-close>Close</button><a class="primary" href="http://127.0.0.1:4178/" target="_blank" rel="noopener">Open local editor ↗</a></div>
+  </div><div class="row"><button data-close>Close</button></div>
 </dialog>
 <dialog id="render">
   <h2 id="title">Export clip</h2>

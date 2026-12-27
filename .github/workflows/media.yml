@@ -23,7 +23,7 @@ jobs:
           docker run -d --name sw --memory 512m --env STUDIO_ACCESS_TOKEN -p 127.0.0.1:10000:10000 splicewing-media
           trap 'docker logs sw && docker rm -f sw' EXIT
           base=http://127.0.0.1:10000
-          curl -fsS --retry 6 --retry-connrefused "$base/healthz"
+          curl -fsS --retry 6 --retry-all-errors "$base/healthz"
           allowed="Origin: https://404migznotfound.github.io"
           curl -fsS -H "$allowed" -H "Authorization: Bearer $STUDIO_ACCESS_TOKEN" "$base/v1/status" | grep -q splicewing
           test "$(curl -sS -w '%{http_code}' -o /dev/null -H "$allowed" "$base/v1/status")" = 401

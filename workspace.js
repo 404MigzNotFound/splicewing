@@ -1,3 +1,4 @@
+import {online,serviceForm,hasRanking,cloudRank} from './cloud.js'
 import {clock,parse} from './clips.js'
 import {candidates,cleanParts,mustMute,overlaps,selectClips,watch,youtubeId} from './planner.js'
 import {sample} from './signals.js'
@@ -123,6 +124,14 @@ export function setupClipping(api){
       connected=status.groq===true
       if(connected)$('connect').textContent='Connected'
     }).catch(()=>{})
+  }else{
+    $('deviceService').hidden=true
+    $('quickService').hidden=false
+    serviceForm($('quickService'),()=>{
+      connected=hasRanking()
+      $('connect').textContent=connected?'Connected':online()?'Check key':'Setup'
+      if(!connected){$('groq').checked=false;$('providerNote').hidden=true}
+    })
   }
   $('groq').onchange=()=>{
     if($('groq').checked&&!connected){
@@ -136,6 +145,7 @@ export function setupClipping(api){
     if(!rows.length)return {message:'Groq needs captions. Used local scoring.'}
     note('Ranking transcript excerpts with Groq…')
     try{
+      if(hasRanking())return {clips:(await cloudRank(rows,signal)).clips,message:'Ranked with Groq.'}
       const response=await fetch('/api/rank',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(rows),signal})
       const data=await response.json()
       if(!response.ok)return {message:(data.error||'Groq unavailable.')+' Used local scoring.'}
@@ -197,7 +207,7 @@ export function setupClipping(api){
   $('studioLink').onclick=()=>{
     const id=youtubeId($('ytUrl').value)
     if(!id){$('ytError').textContent='Enter a valid HTTPS YouTube link first.';return}
-    window.open('http://127.0.0.1:4178/studio.html#youtube='+id,'_blank','noopener,noreferrer')
+    window.open('./studio.html#youtube='+id,'_blank','noopener,noreferrer')
   }
   $('ytForm').onsubmit=async event=>{
     event.preventDefault()

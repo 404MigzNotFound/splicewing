@@ -647,3 +647,62 @@ test('Studio carries a partial YouTube import through automatic speech, Groq and
   assert.equal(await page.locator('#cards video').evaluate(v=>v.videoWidth),1080)
   assert.deepEqual(errors,[])
 })
+
+test('Pages connects to a separate media service, imports a section, uses Groq and exports without retaining the token',async t=>{
+  const {page,base,errors}=await fixture(t)
+  const host='https://splicewing-fixture.onrender.com'
+  const token='test-'+require('node:crypto').randomUUID()
+  const id=require('node:crypto').randomUUID()
+  const events=[]
+  let polls=0
+  await page.route(host+'/**',async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname
+    const headers={'access-control-allow-origin':new URL(base).origin,'access-control-allow-methods':'GET, POST, DELETE','access-control-allow-headers':'Authorization, Content-Type'}
+    if(req.method()==='OPTIONS')return route.fulfill({headers,status:204})
+    assert.equal(req.headers().authorization,'Bearer '+token)
+    events.push(path)
+    if(path==='/v1/status')return route.fulfill({headers,json:{service:'splicewing',version:1,groq:true,maxSection:180}})
+    if(path==='/v1/import'){
+      assert.deepEqual(req.postDataJSON(),{url:'https://www.youtube.com/watch?v=abc123DEF45',authorized:true,mode:'video',rangeStart:690,rangeSeconds:60})
+      return route.fulfill({headers,status:202,json:{id}})
+    }
+    if(path==='/v1/import/'+id)return route.fulfill({headers,json:{state:++polls>1?'ready':'working'}})
+    if(path==='/v1/import/'+id+'/media')return route.fulfill({headers,contentType:'video/mp4',body:sample})
+    if(path==='/v1/rank'){
+      assert.match(req.postDataJSON()[0].text,/Hello from Studio/)
+      return route.fulfill({headers,json:{clips:[{id:0,title:'A hosted clip'}]}})
+    }
+    throw Error('Unexpected path '+path)
+  })
+  await page.goto(base+'studio.html')
+  await page.click('#cloudPanel summary')
+  await page.fill('#serviceUrl',host)
+  await page.fill('#serviceToken',token)
+  await page.click('#serviceSettings button[type=submit]')
+  await page.waitForSelector('#serviceBadge:text("YouTube + Groq")')
+  assert.equal(await page.inputValue('#serviceToken'),'')
+  await page.fill('#link','https://youtu.be/abc123DEF45?si=tracking')
+  await page.fill('#rangeStart','690')
+  await page.fill('#rangeSeconds','60')
+  await page.check('#authorized')
+  await page.check('#autoRender')
+  await page.setInputFiles('#timed',{name:'speech.srt',mimeType:'text/plain',buffer:Buffer.from('1\n00:00:00,000 --> 00:00:01,700\nHello from Studio')})
+  await page.selectOption('#provider','GROQ')
+  await page.click('#create')
+  await page.waitForSelector('#cards video[src]',{timeout:25000})
+  await page.waitForFunction(()=>document.querySelector('#cards video')?.videoHeight===1920)
+  assert.match(await page.innerText('#rankStatus'),/GROQ · 1 of 1/)
+  assert.match(await page.innerText('#cards'),/A hosted clip/)
+  assert.deepEqual(events,['/v1/status','/v1/import','/v1/import/'+id,'/v1/import/'+id,'/v1/import/'+id+'/media','/v1/rank'])
+  const packed=page.waitForEvent('download')
+  await page.click('#zip')
+  const bytes=fs.readFileSync(await (await packed).path())
+  const files=unpack(bytes)
+  assert(!bytes.includes(token))
+  assert.equal(JSON.parse(files['clip-01.json']).sourceOffset,690)
+  assert(!await page.evaluate(key=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(key)),token))
+  await page.reload()
+  await page.click('nav [data-page="projects"]')
+  assert.equal(await page.innerText('#serviceBadge'),'Connect')
+  assert.deepEqual(errors,[])
+})

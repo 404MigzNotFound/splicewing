@@ -1,3 +1,4 @@
+import {cloudSource,cloudRank,online} from './cloud.js'
 import {layouts,spokenText,sourceKind,styleFor,optionsFor,shortlist,newClip,scored,rule,templates,project} from './story.js'
 import {api,local} from './vault.js'
 import {sample} from './signals.js'
@@ -34,15 +35,16 @@ export function rules(p,c,script){
   if(script.layout&&script.layout!=='template')c.style.layout=script.layout
   return c
 }
-export async function acquire(opts,signal){
+export async function acquire(opts,signal,note){
   if(!sourceKind(opts.url))throw Error('Enter a supported YouTube, Twitch or Kick URL.')
   if(!opts.authorized)throw Error('Confirm your permission to import this source.')
-  const blob=await api('source',{url:opts.url,authorized:true,mode:opts.mode,seconds:opts.seconds,rangeStart:opts.rangeStart,rangeSeconds:opts.rangeSeconds},signal)
+  if(!local&&!online())throw Error('Connect your hosted service in Projects to import a link or attach a matching video.')
+  const blob=!local?await cloudSource(opts,signal,note):await api('source',{url:opts.url,authorized:true,mode:opts.mode,seconds:opts.seconds,rangeStart:opts.rangeStart,rangeSeconds:opts.rangeSeconds},signal)
   return new File([blob],sourceKind(opts.url)+' import.mp4',{type:blob.type})
 }
 export async function makeSource(opts,file,player,signal,note){
   if(opts.url&&!sourceKind(opts.url))throw Error('Check the source URL.')
-  if(!file&&!opts.demo){note('Importing authorized media…');file=await acquire(opts,signal)}
+  if(!file&&!opts.demo){note('Importing authorized media…');file=await acquire(opts,signal,note)}
   if(file?.size>4*1024**3)throw Error('Choose a video up to 4 GB.')
   const p=project({name:opts.name||file?.name||'Afterglow',duration:opts.demo?18:0,context:opts.context,template:opts.template,demo:!!opts.demo,url:opts.url})
   if(!opts.demo&&opts.rangeSeconds)p.sourceOffset=opts.rangeStart
@@ -102,7 +104,10 @@ export async function ai(pool,provider,signal){
   if(!provider||provider==='local')return []
   const rows=pool.slice(0,80).map((c,id)=>({id,text:c.words?.slice(0,420)})).filter(w=>w.text).slice(0,16)
   if(!rows.length)throw Error(provider+' needs spoken words. Attach timed captions or select a speech model.')
-  if(!local)throw Error('AI ranking needs the local companion.')
+  if(!local){
+    if(provider!=='GROQ')throw Error('Only Groq is available on the hosted service.')
+    return (await cloudRank(rows,signal)).clips
+  }
   const res=await fetch('/api/rank',{method:'POST',headers:{'Content-Type':'application/json','X-Provider':provider},body:JSON.stringify(rows),signal})
   const data=await res.json()
   if(!res.ok)throw Error(data.error)
