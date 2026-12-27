@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Splicewing — Short video editor</title>
+<meta name="description" content="Trim and reframe a video, edit subtitles and export a captioned short on your device.">
+<link rel="icon" href="wing.svg"><link rel="stylesheet" href="studio.css">
+<script type="module" src="editor.js"></script>
+</head>
+<body>
+<header>
+  <h1><img src="wing.svg" alt="" width="33" height="33">Splicewing</h1>
+  <span id="filename">Afterglow · Demo</span>
+  <button id="import">＋ Open video</button>
+  <button class="primary" id="export">Export clip ↗</button>
+</header>
+<input id="file" type="file" accept="video/*" hidden>
+<input id="subs" type="file" accept=".srt,.vtt" hidden>
+<main>
+  <section class="workspace" aria-label="Preview and timeline">
+    <div class="strip">
+      <h2>Preview</h2>
+      <output id="size"></output>
+      <button class="plain" id="demo" hidden>Load demo</button>
+      <button class="plain" id="mute" aria-pressed="false">Mute</button>
+    </div>
+    <div id="monitor"><canvas width="720" height="1280" aria-label="Edited video preview"></canvas></div>
+    <div class="transport">
+      <time id="now">00:00.00</time>
+      <button id="back" aria-label="Back one second" title="Back one second">−1s</button>
+      <button id="play" aria-label="Play" title="Play or pause (Space)">▶</button>
+      <button id="forward" aria-label="Forward one second" title="Forward one second">+1s</button>
+      <time id="total"></time>
+    </div>
+    <div class="timeline">
+      <div class="strip">
+        <h2>Timeline</h2>
+        <output id="duration"></output>
+        <button class="plain" id="reset">Reset trim</button>
+      </div>
+      <div id="track">
+        <div id="frames" aria-hidden="true"></div>
+        <div id="cues" aria-hidden="true"></div>
+        <div id="span"></div>
+        <input type="range" id="seek" min="0" step=".01" value="0" aria-label="Playhead">
+        <input type="range" class="handle" id="left" min="0" step=".01" aria-label="Trim start">
+        <input type="range" class="handle" id="right" min="0" step=".01" aria-label="Trim end">
+      </div>
+      <div class="times">
+        <button id="setIn" title="Mark start (I)">Set in</button><input id="start" type="number" step=".01" min="0" aria-label="Start in seconds">
+        <span>seconds</span>
+        <input id="end" type="number" step=".01" min="0" aria-label="End in seconds"><button id="setOut" title="Mark end (O)">Set out</button>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <section>
+      <div class="strip"><h2>Framing</h2><output id="format"></output></div>
+      <div id="ratios" role="group" aria-label="Aspect ratio">
+        <button data-ratio="9:16" aria-pressed="true"><i></i>9:16</button>
+        <button data-ratio="1:1" aria-pressed="false"><i></i>1:1</button>
+        <button data-ratio="16:9" aria-pressed="false"><i></i>16:9</button>
+      </div>
+      <label class="row">Position <input id="focus" type="range" min="0" max="100" value="50"><output id="focusValue">50%</output></label>
+    </section>
+    <section class="captions">
+      <div class="strip"><h2>Captions</h2><button class="plain" id="loadSubs">Import</button><button class="plain" id="srt">Save SRT</button></div>
+      <div class="row">
+        <select aria-label="Caption style" id="style"><option>Pop</option><option>Classic</option><option>Label</option><option>Off</option></select>
+        <select aria-label="Caption position" id="align"><option>Lower</option><option>Middle</option><option>Upper</option></select>
+        <button id="add" title="Add at playhead">＋ Add</button>
+      </div>
+      <div id="list"></div>
+      <details id="assist">
+        <summary>✦ &nbsp;Transcribe speech</summary>
+        <p>Open a video to generate captions for your trim. Downloads Whisper Tiny from Hugging Face on first use. Audio is processed on this device. Review the draft before replacing any cues.</p>
+        <button id="transcribe">Generate draft</button> <button id="cancelAI" hidden>Cancel</button>
+        <p id="aiStatus" role="status"></p>
+        <button class="primary" hidden id="applyAI">Use draft</button>
+      </details>
+      <button id="suggest">Find a highlight</button>
+      <p id="hint">Pick the densest captioned moment, up to 15 seconds.</p>
+    </section>
+  </aside>
+</main>
+<footer><span id="status" role="status">Try the demo or drop a video here. Files stay on your device.</span><a href="https://github.com/404MigzNotFound/splicewing" target="_blank" rel="noopener">Guide &amp; source ↗</a></footer>
+<dialog id="render">
+  <h2 id="title">Export clip</h2>
+  <p id="info"></p>
+  <progress max="1" value="0"></progress>
+  <div class="row"><button id="cancel">Cancel</button><a id="download" class="primary" hidden>Download video ↓</a></div>
+</dialog>
+<video hidden playsinline preload="auto"></video>
+</body>
+</html>
