@@ -72,7 +72,7 @@ test('companion restricts local operations to the editor and validates OAuth sta
   t.after(()=>server.close())
   const base='http://127.0.0.1:'+server.address().port
   const post=(path,data,origin=base)=>fetch(base+'/studio/'+path,{method:'POST',headers:{'X-Splicewing':'studio',Origin:origin},body:JSON.stringify(data)})
-  for(const file of ['studio.html','production.js','controls.js','cut.js','vault.js','workflow.js','publishing.js','playback.js','story.js','drawing.js','production.css'])assert.equal((await fetch(base+'/'+file)).status,200)
+  for(const file of ['studio.html','production.js','controls.js','cut.js','framing.js','vault.js','workflow.js','publishing.js','playback.js','story.js','drawing.js','production.css'])assert.equal((await fetch(base+'/'+file)).status,200)
   assert.equal((await post('status',{},'http://another.local')).status,403)
   assert.equal((await post('ticket',{confirmed:true})).status,400)
   assert.equal((await post('source',{url:'https://www.twitch.tv/broadcast',authorized:false})).status,400)
@@ -143,4 +143,50 @@ test('pause trimming uses measured word gaps within one transcript row',()=>{
   const chain=assemble(data,c)
   assert(durationOf(chain)<2.2)
   assert.deepEqual(subtitles(data,chain).map(s=>s.text),['First','last'])
+})
+
+test('desktop OAuth, private upload, duplicate prevention and disconnect work with simulated YouTube',async t=>{
+  const calls=[]
+  const location='https://www.googleapis.com/upload/youtube/v3/videos?upload_id=fixture'
+  const server=localEditor({key:'',send:async(url,options)=>{
+    calls.push([url,options.method])
+    if(url==='https://oauth2.googleapis.com/token'){
+      assert.equal(options.body.get('code'),'fixture')
+      assert(options.body.get('code_verifier'))
+      return Response.json({access_token:'test-token'})
+    }
+    assert.equal(options.headers.Authorization,'Bearer test-token')
+    if(options.method==='POST'){
+      assert.equal(JSON.parse(options.body).status.privacyStatus,'private')
+      assert.equal(options.headers['X-Upload-Content-Type'],'video/mp4')
+      return new Response(null,{headers:{location}})
+    }
+    assert.equal(url,location)
+    assert.equal(await options.body.text(),'synthetic payload')
+    return Response.json({id:'test-video',status:{privacyStatus:'private'}})
+  }})
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  t.after(()=>server.close())
+  const base='http://127.0.0.1:'+server.address().port
+  const post=(path,data={})=>fetch(base+'/studio/'+path,{method:'POST',headers:{Origin:base,'X-Splicewing':'studio'},body:typeof data==='string'?data:JSON.stringify(data)})
+  const {url}=await (await post('connect',{installed:{client_id:'test.apps.googleusercontent.com',client_secret:'fixture'}})).json()
+  const params=new URL(url).searchParams
+  const callback=new URL(params.get('redirect_uri'))
+  assert.equal(callback.origin,base)
+  callback.search=new URLSearchParams({code:'fixture',state:params.get('state')})
+  await fetch(callback)
+  assert.equal((await (await post('status')).json()).connected,true)
+  const clip={id:'test',title:'Preview',privacy:'private',kids:false,type:'video/mp4',confirmed:true}
+  assert.equal((await post('ticket',{...clip,confirmed:false})).status,400)
+  const {ticket}=await (await post('ticket',clip)).json()
+  assert(ticket)
+  const path='upload?ticket='+ticket
+  const result=await (await post(path,'synthetic payload')).json()
+  assert.deepEqual(result,{video:'test-video',visibility:'private'})
+  assert.equal((await post(path,'synthetic payload')).status,400)
+  assert.deepEqual(await (await post('ticket',clip)).json(),result)
+  await post('disconnect')
+  assert.equal((await (await post('status')).json()).connected,false)
+  assert.equal((await post('ticket',clip)).status,400)
+  assert.deepEqual(calls.map(c=>c[1]),['POST','POST','PUT'])
 })

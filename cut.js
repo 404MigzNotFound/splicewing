@@ -209,13 +209,16 @@ export function initEdit(player,save){
     }))
     $('wordTip').textContent=['Cut','Add part'].includes(mode)?'Select the first and last word, or drag across words. Click crossed-out words to restore the cut.':'Choose a word to '+mode.toLowerCase()+'.'
   }
+  const inClip=span=>[c,...c.parts].some(part=>overlaps(part,span))
   function mark(a,b){
     selection={start:Math.min(a.start,b.start),end:Math.max(a.end,b.end)}
     $('selectionTools').hidden=false
+    $('cutWords').disabled=!inClip(selection)
+    if(!inClip(selection))$('wordTip').textContent='These words are outside the edit. Add them as a part or extend the trim.'
     for(const node of $('transcript').children)node.classList.toggle('marked',overlaps(selection,node.word))
   }
   function applyWords(action){
-    if(!selection)return
+    if(!selection||action==='Cut'&&!inClip(selection))return
     remember()
     const span={...selection}
     if(action==='Cut')c.cuts.push(span)
@@ -239,9 +242,9 @@ export function initEdit(player,save){
     if(mode==='Cut'&&c.cuts.some(r=>overlaps(w,r))){
       remember();c.cuts=c.cuts.filter(r=>!overlaps(w,r));choose(mode);refresh();return
     }
-    if(!first){first=w;mark(w,w);$('wordTip').textContent='From “'+w.text+'” · choose the other endpoint.';return}
+    if(!first){first=w;$('wordTip').textContent='From “'+w.text+'” · choose the other endpoint.';mark(w,w);return}
     mark(first,w)
-    if(mode==='Cut'&&!overlaps(selection,c)){first=null;return}
+    if(mode==='Cut'&&!inClip(selection)){first=null;return}
     applyWords(mode)
   }
   $('correctWord').onclick=()=>{
@@ -274,7 +277,7 @@ export function initEdit(player,save){
           drag={start:word,end:word}
           list.setPointerCapture(e.pointerId)
         }
-        if(!overlaps(c,word))b.classList.add('outside')
+        if(!inClip(word))b.classList.add('outside')
         if(c.cuts.some(r=>overlaps(r,word)))b.classList.add('cut')
         list.append(b)
       }
@@ -291,7 +294,11 @@ export function initEdit(player,save){
   area.onpointermove=e=>{
     if(!drag)return
     const hit=document.elementFromPoint(e.clientX,e.clientY)?.word
-    if(hit&&hit!==drag.end){drag.end=hit;mark(drag.start,hit)}
+    if(hit&&hit!==drag.end){
+      drag.end=hit
+      const span={start:Math.min(hit.start,drag.start.start),end:Math.max(hit.end,drag.start.end)}
+      for(const b of area.children)b.classList.toggle('marked',overlaps(span,b.word))
+    }
   }
   area.onpointercancel=clearWords
   area.onpointerup=safe(e=>{
@@ -300,7 +307,7 @@ export function initEdit(player,save){
     if(area.hasPointerCapture(e.pointerId))area.releasePointerCapture(e.pointerId)
     if(start===end)return wordClicked(start)
     first=null;mark(start,end)
-    if(mode==='Cut'&&overlaps(c,selection)||mode==='Add part')applyWords(mode)
+    if(mode==='Cut'||mode==='Add part')applyWords(mode)
   })
   area.addEventListener('click',e=>{
     // Pointer selection is handled on pointerup. Preserve keyboard activation.
