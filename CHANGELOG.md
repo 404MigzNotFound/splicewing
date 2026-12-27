@@ -1,5 +1,11 @@
 # Splicewing releases
 
+## v0.3.1
+
+- Check live status before automatic imports and keep recorded videos at full length.
+- Start multi-segment capture without a previous project. Keep individual exports out of batch posting rules.
+- Improve contrast for editorial captions and identify local-only speech models in the browser edition.
+
 ## v0.3.0
 
 - Open [Splicewing Studio](https://404migznotfound.github.io/splicewing/studio.html) to save projects and review highlights on the full recording timeline.

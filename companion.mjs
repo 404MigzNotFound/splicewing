@@ -74,10 +74,13 @@ export async function upload(send,access,file,meta,signal){
   return {video:record.id,visibility:record.status?.privacyStatus}
 }
 
+export function isStreaming(value){
+  return ['is_live','is_upcoming'].includes(value.trim())
+}
 export function companion(send=fetch){
   let client,tokens,pending,working=false
   const intents=new Map(),completed=new Map()
-  const allowed=new Set(['status','connect','disconnect','ticket','upload','convert','source','analyze'])
+  const allowed=new Set(['status','connect','disconnect','ticket','upload','convert','source','analyze','detect'])
   return async function handle(req,res,path,host,reply){
     const respond=message=>{
       res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Referrer-Policy':'no-referrer'})
@@ -149,13 +152,15 @@ export function companion(send=fetch){
       const input=join(dir,'input')
       let output=join(dir,'converted.mp4')
       if(binary)await save(req,input)
-      if(action==='source'){
-        if(!sourceKind(data.url)||!data.authorized)fail('Confirm permission and enter a YouTube, Twitch or Kick URL.')
+      if(action==='source'||action==='detect'){
+        if(!sourceKind(data.url)||data.authorized!==true)fail('Confirm permission and enter a YouTube, Twitch or Kick URL.')
+        const live=data.mode==='live'||(action==='detect'||data.mode==='auto')&&isStreaming(await execute('yt-dlp',
+          ['--ignore-config','--no-playlist','--no-warnings','--no-cache-dir','--simulate','--print','%(live_status)s','--',data.url],signal,dir))
+        if(action==='detect')return reply(200,{mode:live?'live':'video'})
         const args=['--ignore-config','--no-playlist','--no-progress','--no-warnings','--max-filesize','4G','--no-cache-dir',
           '--restrict-filenames','--merge-output-format','mp4','--remux-video','mp4','-f','bv[height<=1080][vcodec^=avc]+ba[ext=m4a]/b[height<=1080]/best',
           '-o','source.%(ext)s','--print','after_move:filepath','--no-simulate']
-        if(data.mode==='live')args.push('--wait-for-video','30','--downloader','ffmpeg','--downloader-args','ffmpeg_o:-t '+limit(data.seconds,10,1800))
-        if(data.mode==='auto')args.push('--downloader-args','ffmpeg_o:-t '+limit(data.seconds,10,1800))
+        if(live)args.push('--wait-for-video','30','--downloader','ffmpeg','--downloader-args','ffmpeg_o:-t '+limit(data.seconds,10,1800))
         const result=await execute('yt-dlp',[...args,'--',data.url],signal,dir)
         const name=result.split(/\r?\n/).at(-1)
         if(!name.endsWith('source.mp4'))fail('The source could not be converted to MP4.')

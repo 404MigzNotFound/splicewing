@@ -63,7 +63,13 @@ function gallery(){
 $('kind').onchange=gallery
 gallery()
 for(const id of ['batchLook','scriptTemplate'])options($(id),names)
-for(const id of ['model','scriptModel'])options($(id),models)
+for(const id of ['model','scriptModel']){
+  options($(id),models)
+  if(!local)for(const option of $(id).options){
+    if(['browser','off'].includes(option.value))continue
+    option.disabled=true;option.textContent+=' · local edition'
+  }
+}
 options($('provider'),{local:'Local · no key'})
 for(const node of document.querySelectorAll('.localHelp')){
   if(local)node.textContent='Local edition · link imports require yt-dlp and FFmpeg. Advanced speech needs faster-whisper.'
@@ -342,12 +348,12 @@ async function renderBatch(items,signal,step){
     await save()
   }
 }
-async function batch(items){
+async function batch(items,autoPost=false){
   try{await busy('Exporting clips',(s,n)=>renderBatch(items,s,n))}
   finally{review()}
-  if(items.length>1)await publisher.auto(items)
+  if(autoPost&&items.length)await publisher.auto(items)
 }
-$('prepare').onclick=safe(()=>batch(kept()))
+$('prepare').onclick=safe(()=>batch(kept(),true))
 $('allDrafts').onclick=safe(()=>publisher.add(kept().filter(ready)))
 $('zip').onclick=safe(()=>busy('Packaging ready clips',async(signal,step)=>{
   const entries=[]
@@ -375,9 +381,14 @@ for(const kind of ['recap','countdown'])$(kind).onclick=safe(async()=>{
   await commit()
 })
 async function runScript(script,signal,step){
-  const total=script.url&&script.mode==='live'?script.segments:1
+  let mode=script.mode
+  if(script.url&&mode==='auto'){
+    step('Checking whether the source is live…')
+    mode=(await api('detect',{url:script.url,authorized:true},signal)).mode
+  }
+  const total=script.url&&mode==='live'?script.segments:1
   let next,remaining=script.max
-  const options={...script,authorized:true,provider:'local',target:0,scan:'auto',language:'auto'}
+  const options={...script,mode,authorized:true,provider:'local',target:0,scan:'auto',language:'auto'}
   const prefetch=()=>acquire(options,signal).then(file=>({file}),error=>({error}))
   for(let i=0;i<total&&remaining>0;i++){
     signal.throwIfAborted()
@@ -385,11 +396,14 @@ async function runScript(script,signal,step){
       step('Capturing segment '+(i+1)+' of '+total)
       const result=await (next||prefetch())
       if(result.error)throw result.error
-      if(i+1<total&&remaining>Math.min(script.count,kept().filter(c=>c.score>=script.minimum).length))next=prefetch()
+      next=i+1<total?prefetch():null
       await create(options,result.file,signal,step)
     }else{
       if(!p)throw Error('Open a project first or provide a source URL.')
-      if(!p.cues.length&&script.model!=='off')await speech(p,file,options,signal,step)
+      if(!p.cues.length&&script.model!=='off'){
+        await speech(p,file,options,signal,step)
+        invalidateAll()
+      }
     }
     const items=kept().filter(c=>c.score>=script.minimum).slice(0,Math.min(script.count,remaining))
     for(const c of items){invalidate(c);rules(p,c,script)}

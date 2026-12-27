@@ -57,6 +57,7 @@ main section>.line:first-child{margin-bottom:20px}
 #gallery button[aria-pressed=true]{border-color:var(--acid);box-shadow:inset 0 0 0 1px var(--acid)}
 #gallery b{display:block;text-align:center;letter-spacing:-.04em;color:var(--sample);font-size:17px;line-height:1.2;text-transform:uppercase;text-shadow:0 2px #0009}
 #gallery button:nth-child(3n) b{background:var(--sample);color:#131620;text-shadow:none;padding:3px}
+#gallery button:nth-child(3) b{color:#192137;background:#faf8ef}
 #gallery button:nth-child(4n) b{transform:rotate(-6deg)}
 #history .line,#scripts .line,#activity p,#regions .line,#ideas .line,#effectList .line,#parts .line,#compilations .line{padding:10px 0;border-bottom:1px solid var(--line);gap:6px}
 #history .line>button:first-child{flex:1;text-align:left;background:none;border:none;overflow-wrap:anywhere}

@@ -28,7 +28,7 @@ export async function saveProject(p,file){
   if(file)await put('media',file,p.id)
   await put('projects',p)
 }
-export const local=location.hostname==='127.0.0.1'&&location.port==='4178'
+export const local=globalThis.location?.hostname==='127.0.0.1'&&globalThis.location.port==='4178'
 export async function api(path,body={},signal){
   if(!local)throw Error('Start node server.mjs and open the local edition for this feature.')
   const binary=body instanceof Blob

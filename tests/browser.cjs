@@ -389,3 +389,31 @@ test('file-only automation runs from saved settings and exports a chaptered reca
   assert.match(await page.innerText('#utilityBody'),/00:00/)
   assert.deepEqual(errors,[])
 })
+
+test('Studio automation can start a live workflow from an empty library and capture two segments',async t=>{
+  const {page,errors}=await fixture(t)
+  const {localEditor}=require('../server.mjs')
+  const server=localEditor({key:''})
+  await new Promise(resolve=>server.listen(4178,'127.0.0.1',resolve))
+  t.after(()=>server.close())
+  let requests=0
+  await page.route('**/studio/detect',r=>r.fulfill({json:{mode:'live'}}))
+  await page.route('**/studio/source',r=>{
+    requests++
+    assert.equal(r.request().postDataJSON().mode,'live')
+    return r.fulfill({body:sample,contentType:'video/webm'})
+  })
+  await page.goto('http://127.0.0.1:4178/studio.html')
+  await page.click('nav [data-page="flows"]')
+  await page.fill('[name="url"]','https://www.twitch.tv/example')
+  await page.fill('[name="minimum"]','0')
+  await page.fill('[name="segments"]','2')
+  page.once('dialog',d=>d.accept())
+  await page.click('#runFlow')
+  await page.waitForSelector('#notice:text("Workflow completed")',{timeout:40000})
+  assert.equal(requests,2)
+  await page.click('nav [data-page="projects"]')
+  await page.waitForSelector('#history .line')
+  assert.equal(await page.locator('#history .line').count(),2)
+  assert.deepEqual(errors,[])
+})

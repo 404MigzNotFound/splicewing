@@ -92,3 +92,10 @@ test('sparse long-stream indexing preserves late highlights',()=>{
   assert(items.some(item=>item.start<=26823&&item.end>26823))
   assert.equal(items.length,12)
 })
+
+test('live detection distinguishes archived streams, uploads and current broadcasts',()=>{
+  const {isStreaming}=require('../companion.mjs')
+  for(const value of ['was_live','not_live','post_live','NA',''])assert.equal(isStreaming(value),false)
+  assert(isStreaming('is_live\n'))
+  assert(isStreaming('is_upcoming'))
+})

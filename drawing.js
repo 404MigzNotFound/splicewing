@@ -61,6 +61,7 @@ function caption(g,cue,time,s,w,h,unit){
     if(['rainbow','rapid'].includes(style))color='hsl('+((j+from)*83%360)+' 100% 70%)'
     const box=style==='yellow'?'#ffde35':style==='boxed'||style==='terminal'?'#111520':on&&['podcast','explainer'].includes(style)?s.color:''
     if(box&&box!=='#111520')color='#10131a'
+    if(style==='editorial')color=on?'#ffea76':'#ffffff'
     text(g,word(v),x+widths[j]*scale/2,y,size*scale,color,box,widths[j]*scale/w,font)
     x+=widths[j]*scale
   })
