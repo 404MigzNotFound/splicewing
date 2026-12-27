@@ -99,3 +99,48 @@ test('live detection distinguishes archived streams, uploads and current broadca
   assert(isStreaming('is_live\n'))
   assert(isStreaming('is_upcoming'))
 })
+
+test('word cuts remove text from captions, hooks, exports and automation without shifting source time',()=>{
+  const {segmentCue,spokenText,hookChoices,speechBeats,hypeMarkers}=require('../story.js')
+  const {rules}=require('../workflow.js')
+  const data=project({duration:8,name:'Story',cues:[{start:0,end:4,text:'Wait removed now go!'}]})
+  const c=newClip(data,{start:0,end:4})
+  c.style.autoEffects=true
+  c.cuts.push({start:1,end:2})
+  const chain=assemble(data,c)
+  assert.deepEqual(subtitles(data,chain),[{start:0,end:1,text:'Wait'},{start:1,end:3,text:'now go!'}])
+  assert.equal(spokenText(data,c),'Wait now go!')
+  assert.equal(segmentCue(data.cues[0],chain[1]).text,'now go!')
+  assert(hookChoices(data,c).includes('Wait now go!'))
+  assert.deepEqual(speechBeats(data,c),[0,2])
+  assert.equal(hypeMarkers(data)[0].count,2)
+  rules(data,c,{template:'Context Hit',title:'{title}',description:'{transcript}',format:'vertical'})
+  assert.equal(c.description,'Wait now go!')
+  c.cuts=[];c.style.offset=100
+  assert.equal(subtitles(data,assemble(data,c))[0].start,.1)
+})
+test('split view uses bounded, aspect-correct, independent crop rectangles at both output sizes',()=>{
+  const {panelRect}=require('../framing.js')
+  const s=newClip(p(),{start:0,end:3},'Cam Split').style
+  for(const src of [16/9,9/16,1])for(const dst of [9/16,16/9])for(const panelHeight of [18,38,65]){
+    Object.assign(s,{panelHeight,camX:100,camY:0,gameX:0,gameY:90})
+    for(const key of ['cam','game']){
+      const rect=panelRect(s,key,src,dst)
+      assert(rect.x>=0&&rect.y>=0&&rect.x+rect.width<=1.000001&&rect.y+rect.height<=1.000001)
+      const ratio=dst/(key==='cam'?panelHeight/100:1-panelHeight/100)
+      assert(Math.abs(rect.width*src/rect.height-ratio)<.00001)
+    }
+  }
+  const face={x:.15,y:.3}
+  const tracking=panelRect(s,'cam',16/9,9/16,face)
+  s.manual=true
+  assert.notEqual(tracking.x,panelRect(s,'cam',16/9,9/16,face).x)
+})
+test('pause trimming uses measured word gaps within one transcript row',()=>{
+  const data=project({duration:7,name:'Gaps',cues:[{start:0,end:6,text:'First last',words:[{start:0,end:1,text:'First'},{start:5,end:6,text:'last'}]}]})
+  const c=newClip(data,{start:0,end:6})
+  c.style.pause=.5
+  const chain=assemble(data,c)
+  assert(durationOf(chain)<2.2)
+  assert.deepEqual(subtitles(data,chain).map(s=>s.text),['First','last'])
+})

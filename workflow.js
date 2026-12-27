@@ -1,4 +1,4 @@
-import {sourceKind,styleFor,optionsFor,shortlist,newClip,scored,rule,templates,project} from './story.js'
+import {spokenText,sourceKind,styleFor,optionsFor,shortlist,newClip,scored,rule,templates,project} from './story.js'
 import {api,local} from './vault.js'
 import {sample} from './signals.js'
 import {parse} from './clips.js'
@@ -23,7 +23,7 @@ export function validate(form){
   return result
 }
 export function rules(p,c,script){
-  const transcript=cleanCaptions(p.cues,p.flags).filter(w=>overlaps(c,w)).map(w=>w.text).join(' ').slice(0,1150)
+  const transcript=spokenText(p,c).slice(0,1150)
   const data={title:c.title,context:script.context||p.context,transcript,sourceTitle:p.name,sourceUrl:p.url,start:c.start,end:c.end}
   c.uploadTitle=rule(script.title,data).slice(0,100)
   c.description=rule(script.description,data).slice(0,4500)
@@ -126,5 +126,5 @@ export async function analyze(p,file,player,opts,signal,note){
   })
   p.ideas=choices.pool.slice(0,40).map(item=>({...item,...scored(p,item)}))
   p.clips=clips;p.template=opts.template;p.warning=warnings.join(' ')
-  p.opts={model:opts.model,language:opts.language,scan:opts.scan,target:opts.target,template:opts.template,format:opts.format,provider:opts.provider,count:opts.count}
+  p.opts={style:opts.style,model:opts.model,language:opts.language,scan:opts.scan,target:opts.target,template:opts.template,format:opts.format,provider:opts.provider,count:opts.count}
 }

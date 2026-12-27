@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Splicewing Studio · Projects and publishing</title>
-<link rel="icon" href="wing.svg"><link rel="stylesheet" href="production.css?v=31">
-<script type="module" src="production.js?v=31"></script>
+<link rel="icon" href="wing.svg"><link rel="stylesheet" href="production.css?v=4">
+<script type="module" src="production.js?v=4"></script>
 </head>
 <body>
 <header><a href="./" class="brand"><img src="wing.svg" width="32" height="32" alt=""> Splicewing <span>STUDIO</span></a>
@@ -27,7 +27,9 @@
 <label>Project name<input id="name" maxlength="140" placeholder="Use the video name"></label>
 <label>Source context<textarea id="context" rows="2" maxlength="440" placeholder="Who's speaking, what's happening, and why it matters"></textarea></label>
 <label>Timed captions, optional<input type="file" id="timed" accept=".vtt,.srt"></label>
-<button id="create" class="go wide">Find clips →</button>
+<label class="check"><input id="autoRender" type="checkbox">Render all picks after analysis</label>
+<p>Renders in real time. Leave Studio visible. No upload starts here.</p>
+<button id="create"  class="go wide">Find clips →</button>
 </div>
 <div class="stack">
 <div class="panel">
@@ -45,7 +47,9 @@
 <label>Caption reveal<select id="initialReveal"><option value="">Template default</option><option value="word">One word</option><option value="build">Build phrase</option><option value="phrase">Highlight active word</option></select></label>
 <label>Trim pauses over (s) · 0 off<input id="initialPause" type="number" min="0" max="12" value="0" step=".1"></label>
 <label>Hook duration (s)<input id="initialHook" type="number" min=".1" max="30" value="2.4" step=".1"></label>
-</div></details>
+</div>
+<div id="projectStyle" class="grid"></div>
+<button id="resetStyle">Use template defaults</button></details>
 <div class="grid">
 <label>Length<select id="target"><option value="0">Auto</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="90">90 s</option><option value="180">3 min</option></select></label>
 <label>Format<select id="outFormat"><option value="vertical">Shorts · 9:16</option><option value="horizontal">Video · 16:9</option></select></label>
@@ -63,7 +67,7 @@
 <div class="line"><div><small id="facts">REVIEW</small><h1 id="projectTitle"></h1></div><button data-page="projects">New project</button></div>
 <div class="panel">
 <div class="line"><h2>Whole stream</h2><div class="row"><label class="file">Attach source<input id="attachSource" type="file" accept="video/*"></label><button id="moreSpeech">Transcribe range</button></div></div>
-<div id="overview"><canvas id="wave" width="1500" height="116" aria-label="Drag to select a source interval"></canvas><div id="markers"></div></div>
+<div id="overview"><canvas id="wave" width="1500" height="116" aria-label="Drag to select a source interval"></canvas><div id="markers"></div><div id="hype"></div></div>
 <div class="line"><small id="waveStart">00:00</small><p>Drag across the waveform to pick a moment. Select a green marker to edit.</p><small id="waveEnd"></small></div>
 <div class="row"><label>From (s)<input type="number" step=".01" id="from" min="0" value="0"></label><label>To (s)<input type="number" step=".01" id="to" min="0"></label><button id="manual">＋ Add moment</button><button id="exclude">Exclude</button><button id="silence">Mute overlaps</button></div>
 <div id="regions"></div><p>Exclusions remove marked footage. Muted ranges silence every intersecting clip. These edits cannot clear copyright claims.</p>
@@ -101,6 +105,7 @@
 <label>Clip count<input name="count" type="number" value="3" min="1" max="12"></label>
 <label>Minimum score<input name="minimum" type="number" min="0" max="99" value="40"></label>
 </div>
+<button id="workflowPreview" type="button">Preview this workflow’s template</button>
 <h3>Publishing</h3>
 <label>Posting mode<select name="posting"><option value="files">Prepare files only</option><option value="private">Private review</option><option value="unlisted">Unlisted</option><option value="public">Public now</option><option value="scheduled">Scheduled release</option></select></label>
 <label>Title rule<input name="title" value="{title}"></label>
@@ -126,18 +131,19 @@
 </div>
 </section>
 <section id="calendar" hidden>
-<div class="line"><div><small>MANILA · UTC+8</small><h1>Posting calendar</h1></div><button id="logButton">Upload log</button></div>
+<div class="line"><div><small>MANILA · UTC+8</small><h1>Posting calendar</h1></div><div class="row"><button data-page="flows">Connect in Automation</button><button id="logButton">Upload log</button></div></div>
 <div class="split narrow"><div class="stack">
 <div class="panel"><h2>Add a post</h2><label>Finished clip<select id="finished"></select></label>
-<label>Or choose an edited video<input id="external" type="file" accept="video/*"></label><button id="draft">Add & edit details</button></div>
+<label>Or choose an edited video<input id="external" type="file" accept="video/*"></label><div class="row"><button id="draft">Add & edit details</button><button id="addEvery">Add all ready</button></div></div>
 <div class="panel"><h2>Schedule selected</h2>
 <label>First day<input id="firstDay" type="date"></label>
-<label>Daily times in Manila<input id="times" value="09:00, 18:00"></label>
+<div id="slotEditor"></div><div class="line"><button id="plusTime">＋ Add time</button><small id="slotCount"></small></div><p id="slotPreview"></p>
 <label>Upload timing<select id="timing"><option value="draft">Save dates only</option><option value="later">Three hours before release</option><option value="now">Send all to YouTube now</option></select></label>
 <button id="schedule">Schedule posts</button><p>For later uploads, leave Studio running and YouTube connected. Scheduled videos are submitted privately with a release time.</p></div>
 <div class="panel"><h2>Auto-post</h2>
 <label class="check"><input id="automatic" type="checkbox">Auto-post new batch exports</label>
 <div class="grid"><label>Public now<input id="immediate" type="number" min="0" max="4" value="0"></label><label>Schedule more<input id="later" type="number" min="0" max="15" value="3"></label></div>
+<label>Automatic release times in Manila<input id="times" value="12:00, 18:00, 21:00"></label>
 <label>Title<select id="titleMode"><option value="title">Upload title</option><option value="hook">Hook + hashtags</option></select></label>
 <label class="check"><input id="skip" type="checkbox" checked>Skip flagged or incomplete clips</label>
 <label class="check"><input id="audience" type="checkbox">Made for kids</label>
@@ -146,7 +152,10 @@
 </div>
 <div>
 <div class="row bar"><label class="check"><input id="allPosts" type="checkbox">Select all</label><select id="filterPosts" aria-label="Show posts"><option value="">All</option><option value="vertical">Shorts</option><option value="horizontal">Main videos</option></select><button id="sendPosts" class="go">Upload selected</button></div>
-<div id="posts"></div>
+<div class="panel weekPanel">
+<div class="line"><button id="prevWeek" aria-label="Previous week">←</button><small id="weekRange"></small><button id="nextWeek" aria-label="Next week">→</button><button id="allDays">All dates</button></div>
+<div id="week" aria-label="Manila posting week"></div>
+</div><div id="posts"></div>
 </div></div>
 </section>
 </main>
@@ -157,24 +166,44 @@
 <div id="stage"><canvas width="1080" height="1920" id="screen"></canvas></div>
 <div class="row"><button id="play">Play</button><label class="check"><input type="checkbox" id="original">Original</label><output id="playTime"></output></div>
 <input id="scrub" type="range" min="0" step=".01" aria-label="Source time">
+<div id="effectTrack" aria-label="Effect timeline"></div>
 <div id="fx"></div><div id="effectList"></div>
 </div>
 <div class="tools">
 <label>Clip title<input id="clipName" data-field="title" maxlength="100"></label><div class="row" id="titleIdeas"></div>
 <div class="grid"><label>Start (s)<input data-field="start" type="number" step=".01"></label><label>End (s)<input data-field="end" type="number" step=".01"></label></div>
+<div class="grid" id="nudge">
+<div class="row"><button id="inMinus" aria-label="Start half a second earlier">−0.5</button><button id="inPlus" aria-label="Start half a second later">+0.5</button></div>
+<div class="row"><button id="outMinus" aria-label="End half a second earlier">−0.5</button><button id="outPlus" aria-label="End half a second later">+0.5</button></div>
+</div>
+<div id="trimMap"><div id="trimBar"></div><input id="trimStart" aria-label="Trim in" type="range" min="0" step=".01"><input id="trimEnd" aria-label="Trim out" type="range" min="0" step=".01"></div>
+<output id="trimSummary"></output>
 <div class="row"><button id="markIn">Set start here</button><button id="markOut">Set end here</button><button id="addPart">＋ Add part</button></div>
 <div id="parts"></div>
-<details><summary>Keyboard shortcuts</summary><p>K plays or stops. I and O set the trim. Arrow keys step half a second. Ctrl or Cmd + Z undoes a change. Add Shift to redo.</p></details>
+<details><summary>Keyboard shortcuts</summary><p>Space or K toggles playback. I and O set boundaries. Arrow keys move 0.1 s, or 1 s with Shift. X cuts selected words. Z, S, F, R and P add zoom, shake, flash, replay and text. Delete removes the selected effect. Ctrl or Cmd + Z undoes a change. Add Shift to redo.</p></details>
 <div class="tabs"><button data-tool="text">Transcript & cuts</button><button data-tool="design">Style & hook</button><button data-tool="details">Upload details</button></div>
 <div id="text">
 <div class="row" id="wordModes"></div><p id="wordTip">Click words to preview. For cuts and extra parts, click the first and last word.</p>
+<div id="selectionTools" class="row" hidden><button id="cutWords">Cut selection</button><button id="extraWords">Add as a part</button><button id="clearWords">Clear</button></div>
+<div id="wordEditor" hidden><label>Correct this word<input id="wordText" maxlength="120"></label><button id="correctWord">Apply correction</button></div>
 <div id="transcript"></div><button id="around">Show surrounding words</button>
 <details><summary>Edit captions</summary><div id="subtitles"></div><button id="addCue">Add at playhead</button></details>
 </div>
 <div id="design" hidden>
 <label>Template<select id="template"></select></label>
 <label>On-screen hook<input data-field="hook" maxlength="140"></label>
-<label>Context<input data-field="context" maxlength="440"></label>
+<div class="row"><button id="newHook">New hook</button><span id="hookTip"></span></div>
+<label>Context<input data-field="context"  maxlength="440"></label>
+<div id="splitTools" hidden>
+<div class="line"><h3>Source framing</h3><div class="row"><button id="findFace">Find facecam</button><button id="resetBoxes">Reset</button></div></div>
+<p id="faceStatus" role="status">Drag either box or its lower corner. Find facecam can download a detector from jsDelivr and Google. Frames stay on this device.</p>
+<div id="boxes">
+<canvas id="cropSource" aria-label="Full source frame"></canvas>
+<div tabindex="0" id="gameBox" aria-label="Gameplay crop" role="group"><span>Gameplay</span><i aria-label="Resize gameplay box"></i></div>
+<div tabindex="0" id="camBox" aria-label="Facecam crop" role="group"><span>Facecam</span><i aria-label="Resize facecam box"></i></div>
+</div>
+<label>Facecam panel height <output id="heightValue"></output><input type="range" data-style="panelHeight" min="18" max="65" step="1"></label>
+</div>
 <div id="styleControls" class="grid"></div>
 <p>Face tracking uses the browser’s face detector where available. Adjust the manual crop or facecam coordinates for other layouts. Fonts use local installations with a system fallback.</p>
 <label>Background music from your device<input type="file" id="music" accept="audio/*"></label><p id="musicName">Speech lowers the track volume automatically.</p>

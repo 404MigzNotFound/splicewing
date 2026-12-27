@@ -29,6 +29,16 @@ jobs:
         run: |
           mkdir public
           cp -R *.html *.css *.js *.svg public/
+          # A cached dependency from an older release may lack a new named export.
+          python - <<'PY'
+          from pathlib import Path
+          import os, re
+          rev=os.environ["GITHUB_SHA"][:12]
+          for path in Path("public").iterdir():
+              if path.suffix not in ('.js','.html'): continue
+              pattern=r'''((?:from |import\(|Worker\(|src=|href=)["'](?:\./)?[\w.-]+\.(?:js|css))(?:\?v=[\w.-]+)?(?=["'])'''
+              path.write_text(re.sub(pattern,lambda m:m[1]+'?v='+rev,path.read_text()))
+          PY
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:

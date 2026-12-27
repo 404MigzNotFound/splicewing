@@ -1,5 +1,6 @@
 import {clamp,crop} from './clips.js'
-import {words} from './story.js'
+import {panelRect} from './framing.js'
+import {words,segmentCue} from './story.js'
 import {overlaps} from './planner.js'
 
 function panel(g,frame,sw,sh,x,y,w,h,focus,zoom,cy=.5){
@@ -32,7 +33,7 @@ function title(g,label,y,size,color,box,font){
   lines.slice(0,3).forEach((line,i)=>text(g,line,g.canvas.width/2,y+size*1.26*i,size,color,box,.84,font))
 }
 function caption(g,cue,time,s,w,h,unit){
-  if(!cue||s.look==='off')return
+  if(!cue||s.look==='off'||s.captions===false)return
   const tokens=words([cue])
   if(!tokens.length)return
   let i=tokens.findLastIndex(v=>v.start<=time)
@@ -45,7 +46,7 @@ function caption(g,cue,time,s,w,h,unit){
     ['clean','editorial','story','podcast'].includes(style)?v.text:v.text.toUpperCase()
   let size=unit*({raw:.037,editorial:.048,clean:.055,terminal:.055,explainer:.051,story:.057,impact:.104,comic:.11,meme:.108,facecam:.09,rapid:.116,boxed:.092,yellow:.09}[style]||.075)
   size*=1+s.motion*.04*Math.max(0,1-(time-tokens[i].start)*7)
-  const y=h*({upper:.28,lower:.745,center:.54,seam:.395}[s.position]||.745)
+  const y=h*({upper:.28,lower:.745,center:.54,seam:(s.panelHeight??38)/100+.015}[s.position]||.745)
   const font=style==='terminal'?'monospace':style==='editorial'?'Georgia':style==='comic'?'Impact':s.font
   g.save()
   if(['neon','reaction-hits'].includes(style)){g.shadowBlur=unit*.034;g.shadowColor=s.color}
@@ -80,11 +81,12 @@ export function draw(g,frame,p,segment,at,elapsed,duration,original=false,face=n
   }
   const sw=frame.videoWidth||frame.width,sh=frame.videoHeight||frame.height
   if(!sw||!sh){g.restore();return}
-  const zoomPhase=Math.max(0,1-Math.abs(c.peak-at)*1.9)
+  const beat=segment.accents?.some(t=>at>=t&&at<t+.23)
+  const zoomPhase=Math.max(beat?1:0,1-Math.abs(c.peak-at)*1.9)
   const active=c.effects.filter(e=>at>=e.at&&at<e.at+e.length)
   const effect=kind=>active.some(e=>e.kind===kind)
   const focus=!s.manual&&face&&s.layout==='face'?face.x:s.crop/100
-  const zoom=1+(effect('Zoom')?.27:0)+(s.punch?Math.max(0,1-(elapsed%2)*3)*.12:0)+s.motion*.042*zoomPhase
+  const zoom=1+(beat?.11:0)+(effect('Zoom')?.27:0)+(s.punch?Math.max(0,1-(elapsed%2)*3)*.12:0)+s.motion*.042*zoomPhase
   if(!original&&effect('Shake')){g.translate(w*.012*Math.sin(89*at),h*.008*Math.cos(104*at));g.translate(w/2,h/2);g.scale(1.04,1.04);g.translate(-w/2,-h/2)}
   if(original||['white','blur'].includes(s.layout)){
     if(!original&&s.layout==='blur'){
@@ -95,17 +97,17 @@ export function draw(g,frame,p,segment,at,elapsed,duration,original=false,face=n
     const fit=Math.min(w/sw,h/sh)*(original?1:Math.min(1.25,zoom))
     g.drawImage(frame,(w-sw*fit)/2,(h-sh*fit)/2,sw*fit,sh*fit)
   }else if(s.layout==='split'){
-    const top=h*.38
-    panel(g,frame,sw,sh,0,top,w,h-top,focus,zoom)
-    const fw=sw*s.camSize/100,fh=Math.min(sh,fw*top/w)
-    const fx=clamp((!s.manual&&face?face.x:s.camX/100)*sw-fw/2,0,sw-fw)
-    const fy=clamp((!s.manual&&face?face.y:s.camY/100)*sh-fh/2,0,sh-fh)
-    g.drawImage(frame,fx,fy,fw,fh,0,0,w,top)
+    const top=h*(s.panelHeight??38)/100
+    for(const k of ['game','cam']){
+      const cam=k==='cam'
+      const r=panelRect(s,k,sw/sh,w/h,face,cam?(beat?1.09:1):zoom)
+      g.drawImage(frame,r.x*sw,r.y*sh,r.width*sw,r.height*sh,0,cam?0:top,w,cam?top:h-top)
+    }
     g.fillStyle=s.color;g.fillRect(0,top-3,w,6)
   }else panel(g,frame,sw,sh,0,0,w,h,focus,zoom)
   if(original){g.restore();return}
   if(effect('Flash')){g.fillStyle='#ffffff85';g.fillRect(0,0,w,h)}
-  if(s.visual!=='off'&&zoomPhase>.4){
+  if(beat||s.visual!=='off'&&zoomPhase>.4){
     g.save();g.globalAlpha=zoomPhase*.8;g.strokeStyle=s.color;g.lineWidth=unit*.026;g.strokeRect(0,0,w,h)
     if(s.visual==='rays'){
       for(let i=0;i<36;i++){
@@ -120,7 +122,7 @@ export function draw(g,frame,p,segment,at,elapsed,duration,original=false,face=n
   if(s.series)text(g,s.series,w/2,h*.064,.031*unit,'#14151a',s.color)
   const t=at-s.offset/1000
   const cue=p.cues.find(row=>row.start<=t&&row.end>t&&!p.flags.some(f=>overlaps(f,row)))
-  caption(g,cue,t,s,w,h,unit)
+  caption(g,segmentCue(cue,segment),t,s,w,h,unit)
   for(const e of active){
     if(e.kind==='Pop text'||e.kind==='Action label')text(g,e.text,w*e.x/100,h*e.y/100,unit*(e.kind==='Pop text'?.10:.055),e.kind==='Pop text'?s.color:'#101219',e.kind==='Pop text'?'':s.color)
   }

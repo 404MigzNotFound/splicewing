@@ -121,6 +121,25 @@ export class Player {
     this.resize(format||tracks[0].c.style.format)
     let stream,destination,recorder,finished,elapsed=0
     const chunks=[]
+    this.warnings=[]
+    let meter,levels,peak=0,blank=0,checked=0,checkAt=0
+    const thumbnail=document.createElement('canvas')
+    thumbnail.width=24;thumbnail.height=16
+    const probe=thumbnail.getContext('2d',{willReadFrequently:true})
+    function inspect(canvas,seconds){
+      if(seconds<checkAt)return
+      checkAt=seconds+.25
+      if(meter){
+        meter.getFloatTimeDomainData(levels)
+        for(const sample of levels)peak=Math.max(peak,Math.abs(sample))
+      }
+      probe.drawImage(canvas,0,0,24,16)
+      const data=probe.getImageData(0,0,24,16).data
+      let lit=0
+      for(let i=0;i<data.length;i+=4)if(data[i]+data[i+1]+data[i+2]>45)lit++
+      checked++
+      if(lit<14)blank++
+    }
     const blink=()=>{if(document.hidden&&record)this.stop()}
     document.addEventListener('visibilitychange',blink)
     try{
@@ -132,6 +151,9 @@ export class Player {
         stream=this.canvas.captureStream(30)
         if(tracks.some(s=>!s.muted&&!s.card)){
           destination=this.ctx.createMediaStreamDestination()
+          meter=this.ctx.createAnalyser()
+          meter.fftSize=4096;levels=new Float32Array(meter.fftSize)
+          this.mix.connect(meter)
           this.mix.connect(destination)
           stream.addTrack(destination.stream.getAudioTracks()[0])
         }
@@ -144,21 +166,26 @@ export class Player {
         signal.throwIfAborted()
         const s=seg.c.style
         const span=seg.end-seg.start
+        const clipTime=seg.offset??elapsed
+        const clipLength=tracks[0].c===tracks.at(-1).c?total:tracks.reduce((v,t)=>v+(t.c===seg.c&&!t.card?t.end-t.start:0),0)
         const still=seg.card||seg.freeze||!this.src
         const silent=seg.muted||seg.card
         if(!seg.card)await this.seek(seg.start,signal)
         signal.throwIfAborted()
-        this.paint(seg,seg.start,elapsed,total,raw)
+        this.paint(seg,seg.start,clipTime,clipLength,raw)
         this.mix.gain.value=silent?0:1
         this.voice.gain.cancelScheduledValues(this.ctx.currentTime)
         this.voice.gain.value=silent||still?0:1
-        this.bed.gain.value=0
+        this.bed.gain.cancelScheduledValues(this.ctx.currentTime);this.bed.gain.value=0
         if(!raw&&this.track&&s.track&&!silent){
           this.music.currentTime=elapsed%(this.music.duration||1)
           await this.music.play()
         }
         const marked=raw||s.censor==='keep'?[]:words(this.p.cues.filter(r=>r.end>seg.start&&r.start<seg.end)).filter(w=>censorWord(w.text))
         const sounds=raw?[]:seg.c.effects.filter(e=>e.kind==='Sound'&&e.at>=seg.start&&e.at<seg.end)
+        if(!raw&&s.autoEffects)for(const at of seg.accents||[]){
+          if(at>=seg.start&&at<seg.end&&Math.abs(at-seg.c.peak)>.25)sounds.push({at,text:'pop'})
+        }
         if(!raw&&s.sound!=='off'&&seg.c.peak>=seg.start&&seg.c.peak<seg.end)sounds.push({at:seg.c.peak,text:s.sound})
         if(!still&&!silent){
           const now=this.ctx.currentTime
@@ -191,9 +218,10 @@ export class Player {
               if(!silent&&!seg.freeze&&!raw){
                 for(const e of sounds)if(at>=e.at&&!fired.has(e)){fired.add(e);beep(this.ctx,this.mix,e.text,.18,s.db)}
                 if(s.censor==='beep')for(const w of marked)if(at>=w.start&&at<w.end&&!fired.has(w)){fired.add(w);beep(this.ctx,this.mix,'beep',Math.max(.12,w.end-at),-18)}
-                this.bed.gain.setTargetAtTime(s.track&&this.p.cues.some(w=>w.start<=at&&at<w.end)?s.volume*.26:s.volume,this.ctx.currentTime,.055)
+                if(s.track&&this.track)this.bed.gain.setTargetAtTime(this.p.cues.some(w=>w.start<=at&&at<w.end)?s.volume*.26:s.volume,this.ctx.currentTime,.055)
               }
-              this.paint(seg,at,elapsed+t,total,raw)
+              this.paint(seg,at,clipTime+t,clipLength,raw)
+              if(record)inspect(this.canvas,elapsed+t)
               onFrame(at,elapsed+t,total)
               frame=requestAnimationFrame(step)
             }catch(err){done(err)}
@@ -209,6 +237,8 @@ export class Player {
         recorder.stop();await finished
         signal.throwIfAborted()
         if(!chunks.length)throw Error('No frames were recorded.')
+        if(this.src&&meter&&peak<.0008)this.warnings.push('Check silent audio')
+        if(checked&&blank/checked>.85)this.warnings.push('Check dark picture')
         const blob=new Blob(chunks,{type:recorder.mimeType.split(';')[0]})
         if(local&&blob.type!=='video/mp4')return await api('convert',blob,signal)
         return blob
@@ -218,6 +248,7 @@ export class Player {
       if(recorder&&recorder.state!=='inactive')recorder.stop()
       stream?.getTracks().forEach(t=>t.stop())
       if(destination)this.mix.disconnect(destination)
+      if(meter)this.mix.disconnect(meter)
       this.run=null
       document.removeEventListener('visibilitychange',blink)
       external?.removeEventListener('abort',cancel)

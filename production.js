@@ -1,33 +1,37 @@
 import {clock,clamp,srt} from './clips.js'
 import {overlaps,cleanCaptions} from './planner.js'
 import {draw} from './drawing.js'
-import {looks,templates,styleFor,project,newClip,optionsFor,shortlist,words,checks,assemble,subtitles,montage,durationOf,uid} from './story.js'
+import {hypeMarkers,spokenText,speechBeats,looks,templates,styleFor,project,newClip,optionsFor,shortlist,words,checks,assemble,subtitles,montage,durationOf,uid} from './story.js'
 import {api,local,get,put,list,remove,saveProject} from './vault.js'
 import {archive} from './archive.js'
 import {Player} from './playback.js'
-import {initEdit} from './cut.js'
+import {initEdit,controls} from './cut.js'
 import {makeSource,analyze,models,speech,ai,rules,acquire} from './workflow.js'
 import {publishing} from './publishing.js'
-import {$,button,el,line,row,safe,options,note,modal,download,busy} from './controls.js'
+import {$,button,field,el,line,row,safe,options,note,modal,download,busy} from './controls.js'
 
 const player=new Player($('screen'))
 const names=Object.keys(templates)
 options($('initialLook'),{'':'Template default',...Object.fromEntries(looks.map(key=>[key,key]))})
+function demoProject(){
+  return project({name:'Afterglow',duration:5,cues:[{text:'Wait for the last light',start:0,end:2.5},{text:'The sky turns to gold!',start:2.5,end:5}]})
+}
 let demoTick,paused=false,position=0,previous=0
 function samplePreview(now=performance.now()){
   cancelAnimationFrame(demoTick)
   if(!$('sampleView').open||$('projects').hidden)return
   if(!paused&&previous)position=(position+Math.min(.08,(now-previous)/1000))%5
   previous=now
-  const sample=project({name:'Afterglow',duration:5,cues:[{text:'Wait for the last light',start:0,end:2.5},{text:'The sky turns to gold',start:2.5,end:5}]})
+  const sample=demoProject()
   const c=newClip(sample,{start:0,end:5,title:'The last light'},template)
   c.style={...c.style,...opts().style}
   const canvas=$('sampleCanvas')
   const horizontal=$('outFormat').value==='horizontal'
+  c.style.format=$('outFormat').value
   if(canvas.width!==(horizontal?640:360)){
     canvas.width=horizontal?640:360;canvas.height=horizontal?360:640
   }
-  draw(canvas.getContext('2d'),player.scene(position*3),sample,{c},position,position,5,$('rawSample').checked)
+  draw(canvas.getContext('2d'),player.scene(position*3),sample,{c,accents:speechBeats(sample,c)},position,position,5,$('rawSample').checked)
   $('sampleName').textContent=template
   if(!paused)demoTick=requestAnimationFrame(samplePreview)
 }
@@ -43,14 +47,69 @@ const metadata=c=>({title:c.uploadTitle,description:c.description,tags:c.tags,ca
 const json=value=>new Blob([JSON.stringify(value,null,2)],{type:'application/json'})
 const ready=c=>!!c.output
 const showNotice=text=>{$('notice').hidden=!text;note(text)}
-const captionText=c=>cleanCaptions(p.cues,p.flags).filter(w=>overlaps(w,c)).map(w=>w.text).join(' ')
+const captionText=c=>spokenText(p,c)
 const safeFrame=(c)=>c.start>=0&&c.start<c.end&&c.end<=p.duration+.01
 const publisher=publishing({current,runScript,navigate,metadata})
+const overrides={}
+function resetControls(){
+  const initial=styleFor(template)
+  $('projectStyle').replaceChildren()
+  for(const [key,name,kind,max] of controls){
+    if(['look','reveal','format','hookSeconds','pause','track','volume','camX','camY','camSize'].includes(key))continue
+    const type=typeof kind==='number'?'number':typeof kind==='string'?kind:kind?'select':'checkbox'
+    const value=overrides[key]??initial[key]
+    const {input,box}=field(name,type,value,type==='select'?kind:null)
+    if(type==='number'){input.min=kind;input.max=max;input.step='any'}
+    input.dataset.initial=key
+    input.onchange=()=>{
+      if(!input.checkValidity()||type==='number'&&input.value===''){input.value=overrides[key]??initial[key];return}
+      overrides[key]=type==='checkbox'?input.checked:typeof value==='number'?Number(input.value):input.value
+      if(key==='crop')overrides.manual=true
+      samplePreview()
+    }
+    $('projectStyle').append(box)
+  }
+}
+$('resetStyle').onclick=()=>{
+  for(const key in overrides)delete overrides[key]
+  $('initialLook').value=$('initialReveal').value=''
+  $('initialPause').value=0;$('initialHook').value=2.4
+  resetControls();samplePreview()
+}
+for(const key of ['outFormat','initialReveal','initialLook','initialHook','initialPause'])$(key).onchange=()=>samplePreview()
+$('workflowPreview').onclick=()=>{
+  const canvas=el('canvas','','workflowCanvas')
+  const format=$('settings').elements.namedItem('format').value
+  const select=$('scriptTemplate').value
+  canvas.width=format==='vertical'?360:640;canvas.height=format==='vertical'?640:360
+  const raw=button('Original',()=>{original=true;redraw()})
+  const result=button('Template output',()=>{original=false;redraw()})
+  const toggle=button('Pause',()=>{playing=!playing;toggle.textContent=playing?'Pause':'Play';redraw()})
+  const badge=el('output')
+  const sample=demoProject()
+  const c=newClip(sample,{start:0,end:5,title:'The last light'},select)
+  c.style.format=format
+  let original=false,playing=true,frame,t=0,last=performance.now()
+  function redraw(now=performance.now()){
+    cancelAnimationFrame(frame)
+    if(!$('utility').open||!canvas.isConnected)return
+    if(playing)t=(t+Math.min(.1,(now-last)/1000))%5
+    last=now
+    raw.setAttribute('aria-pressed',original);result.setAttribute('aria-pressed',!original)
+    draw(canvas.getContext('2d'),player.scene(t*3),sample,{c},t,t,5,original)
+    badge.textContent=clock(t)+' / 00:05.00'
+    if(playing)frame=requestAnimationFrame(redraw)
+  }
+  modal(select,canvas,row(raw,result,toggle,badge),el('p','Five-second demo using the studio sunset.'))
+  $('utility').onclose=()=>cancelAnimationFrame(frame)
+  redraw()
+}
+
 function gallery(){
   const meme=$('kind').selectedIndex===1
   const available=meme?names.slice(-2):names.slice(0,-2)
   if(!available.includes(template))template=available[0]
-  position=0;samplePreview()
+  resetControls();position=0;samplePreview()
   $('gallery').replaceChildren()
   for(const name of available){
     const b=button('',()=>{template=name;gallery()})
@@ -81,6 +140,7 @@ for(const node of document.querySelectorAll('.localHelp')){
   }
 }
 async function navigate(id){
+  if(id!=='review')releasePreviewUrls()
   if(id==='review'&&!p)return
   for(const section of document.querySelectorAll('main>section'))section.hidden=section.id!==id
   for(const n of document.querySelectorAll('nav button'))n.classList.toggle('active',n.dataset.page===id)
@@ -127,7 +187,7 @@ async function activate(){
 function opts(){
   return {name:$('name').value.trim(),url:$('link').value.trim(),context:$('context').value.trim(),authorized:$('authorized').checked,mode:$('sourceMode').value,
     seconds:Number($('liveSeconds').value),target:Number($('target').value),count:Number($('amount').value),format:$('outFormat').value,
-    style:{pause:clamp(+$('initialPause').value,0,12),hookSeconds:clamp(+$('initialHook').value,.1,30),...($('initialLook').value?{look:$('initialLook').value}:{}),...($('initialReveal').value?{reveal:$('initialReveal').value}:{})},
+    autoRender:$('autoRender').checked,style:{...overrides,pause:clamp(+$('initialPause').value,0,12),hookSeconds:clamp(+$('initialHook').value,.1,30),...($('initialLook').value?{look:$('initialLook').value}:{}),...($('initialReveal').value?{reveal:$('initialReveal').value}:{})},
     template,model:$('model').value,language:$('language').value,scan:$('scan').value,provider:$('provider').value,subs:$('timed').files[0]}
 }
 async function create(settings,media,signal,step){
@@ -139,13 +199,17 @@ async function create(settings,media,signal,step){
     await saveProject(next.p,next.file)
     p=next.p;file=next.file
     await activate()
+    if(settings.autoRender&&kept().length){
+      try{await renderBatch(kept(),signal,step)}
+      finally{review()}
+    }
   }catch(err){
     if(previous&&previous===p)await player.load(p,file)
     throw err
   }
 }
 $('create').onclick=safe(()=>busy('Finding clips',(s,n)=>create(opts(),selectedFile||$('media').files[0],s,n)))
-$('try').onclick=safe(()=>busy('Preparing demo',(s,n)=>create({...opts(),name:'Afterglow',url:'',context:'',subs:null,demo:true,model:'off',provider:'local',count:3,target:0},null,s,n)))
+$('try').onclick=safe(()=>busy('Preparing demo',(s,n)=>create({...opts(),name:'Afterglow',url:'',context:'',subs:null,demo:true,autoRender:false,model:'off',provider:'local',count:3,target:0},null,s,n)))
 $('media').onchange=()=>{selectedFile=null}
 $('drop').ondragover=e=>e.preventDefault()
 $('drop').ondrop=e=>{e.preventDefault();selectedFile=e.dataTransfer.files[0];if(selectedFile)$('drop').querySelector('p').textContent=selectedFile.name}
@@ -163,6 +227,7 @@ function range(){
   return {start,end}
 }
 function invalidate(c){
+  delete c.warnings
   if(c.output){remove('media',c.output).catch(()=>{});delete c.output}
 }
 function invalidateAll(){
@@ -221,6 +286,19 @@ function drawWave(){
   for(const r of [...p.flags,{start:+$('from').value,end:+$('to').value,mode:'pick'}]){
     ctx.fillStyle=r.mode==='pick'?'#cafa6329':'#ff856568';ctx.fillRect(r.start*1500/p.duration,0,(r.end-r.start)*1500/p.duration,116)
   }
+  if(drag!==undefined)return
+  $('hype').replaceChildren()
+  for(const marker of hypeMarkers(p)){
+    const point=button('✦',()=>{
+      $('from').value=Math.max(0,marker.at-7)
+      $('to').value=Math.min(p.duration,marker.at+8)
+      drawWave()
+    })
+    point.title=clock(marker.at)+' · '+marker.count+' hype'
+    point.setAttribute('aria-label',point.title)
+    point.style.left=clamp(100*marker.at/p.duration,1,99)+'%'
+    $('hype').append(point)
+  }
   $('markers').replaceChildren()
   for(const c of p.clips){
     const b=button('',()=>edit(p,c));b.title=c.title;b.setAttribute('aria-label','Edit '+c.title)
@@ -236,7 +314,7 @@ $('wave').onpointermove=e=>{
   if(drag===undefined)return
   $('from').value=Math.min(drag,pointer(e)).toFixed(2);$('to').value=Math.min(p.duration,+Math.max(drag,pointer(e)).toFixed(2));drawWave()
 }
-$('wave').onpointerup=$('wave').onpointercancel=()=>{drag=undefined}
+$('wave').onpointerup=$('wave').onpointercancel=()=>{drag=undefined;drawWave()}
 $('from').oninput=$('to').oninput=drawWave
 function ideas(){
   $('ideas').replaceChildren()
@@ -270,7 +348,22 @@ function stats(){
 function finishedButtons(c){
   return row(button('Preview',()=>preview(c)),button('Video ↓',()=>downloadClip(c)),button('Post',()=>publisher.add([c],true)))
 }
+let reviewUrls=[]
+function releasePreviewUrls(){
+  reviewUrls.forEach(url=>URL.revokeObjectURL(url))
+  reviewUrls=[]
+}
+async function cardVideo(c,video){
+  const blob=await get('media',c.output)
+  if(!blob||!video.isConnected||$('review').hidden)return
+  video.src=URL.createObjectURL(blob)
+  reviewUrls.push(video.src)
+  video.onplay=()=>{
+    for(const v of document.querySelectorAll('#cards video'))if(v!==video)v.pause()
+  }
+}
 function review(){
+  releasePreviewUrls()
   $('projectTitle').textContent=p.name
   $('facts').textContent=[clock(p.duration),words(p.cues).length+' words',p.language,p.minutes?p.minutes+' min scanned':''].filter(Boolean).join('  ·  ')
   drawWave();stats();ideas()
@@ -292,11 +385,18 @@ function review(){
       if(!confirm('Remove this clip from the project?'))return
       invalidate(c);p.clips.splice(i,1);await commit()
     }))
+    if(ready(c)){
+      const video=el('video')
+      video.muted=true;video.controls=true;video.playsInline=true;video.preload='metadata'
+      video.setAttribute('aria-label','Preview '+c.title)
+      card.append(video);safe(()=>cardVideo(c,video))()
+    }
+    check.setAttribute('aria-label','Keep clip '+(i+1))
     card.append(line(badge,label),stamp,el('h3',c.title),el('p','On screen · '+c.hook),el('p','YouTube · '+c.uploadTitle),
-      el('p',c.style.template+' · '+c.reason+' · peak '+clock(c.peak)),el('small',issues.join(' · ')||'Ready'),actions)
+      el('p',c.style.template+' · '+c.reason+' · peak '+clock(c.peak)),el('small',issues.join(' · ')||(ready(c)?'Ready to post':'Ready to export')),actions)
     if(ready(c))card.append(finishedButtons(c))
     const files=el('details')
-    files.append(el('summary','Files'),row(button('Metadata',()=>download(json(metadata(c)),'metadata.json')),button('SRT',()=>download(new Blob([subtitle(c)]),'captions.srt'))))
+    files.append(el('summary','Files'),row(button('Title .txt',()=>download(new Blob([c.uploadTitle],{type:'text/plain'}),'title.txt')),button('Metadata',()=>download(json(metadata(c)),'metadata.json')),button('SRT',()=>download(new Blob([subtitle(c)]),'captions.srt'))))
     card.append(files);$('cards').append(card)
   }
   $('compilations').replaceChildren()
@@ -305,7 +405,7 @@ function review(){
 const edit=initEdit(player,async(old,c,cues,render)=>{
   if(JSON.stringify(p.cues)!==JSON.stringify(cues))invalidateAll()
   else invalidate(old)
-  delete c.output
+  delete c.output;delete c.warnings
   p.cues=cues;p.clips[p.clips.indexOf(old)]=c
   await commit()
   if(render)await batch([c])
@@ -340,7 +440,7 @@ async function render(c,signal,step,title,chain=assemble(p,c)){
   signal.throwIfAborted()
   const key=c.id+'-video'
   await put('media',blob,key)
-  c.output=key;c.rendered=Date.now()
+  c.output=key;c.rendered=Date.now();c.warnings=player.warnings||[]
 }
 async function renderBatch(items,signal,step){
   for(const [i,c] of items.entries()){
@@ -360,7 +460,7 @@ $('zip').onclick=safe(()=>busy('Packaging ready clips',async(signal,step)=>{
   for(const [i,c] of kept().filter(ready).entries()){
     signal.throwIfAborted()
     const name='clip-'+String(i+1).padStart(2,'0'),blob=await get('media',c.output)
-    entries.push({name:name+'.'+ext(blob),blob},{name:name+'.json',blob:json(metadata(c))})
+    entries.push({name:name+'.'+ext(blob),blob},{name:name+'.txt',blob:new Blob([c.uploadTitle])},{name:name+'.json',blob:json(metadata(c))})
     const text=subtitle(c)
     if(text)entries.push({name:name+'.srt',blob:new Blob([text])})
     step('Packing '+name)

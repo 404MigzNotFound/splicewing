@@ -66,6 +66,7 @@ export function publishing({current,runScript,navigate,metadata}){
       const post=await makePost(c,current())
       if(post)posts.push(post)
     }
+    dayFilter='';$('filterPosts').value=''
     selected=new Set(posts.map(x=>x.id))
     await navigate('calendar')
     if(open&&posts[0])await edit(posts[0])
@@ -74,6 +75,84 @@ export function publishing({current,runScript,navigate,metadata}){
   function freeVideos(){
     previews.forEach(url=>URL.revokeObjectURL(url));previews=[]
   }
+  let times=['09:00','18:00'],savedPosts=[],dayFilter='',week=0
+  function plannedTimes(){
+    if(times.some(v=>!v)||new Set(times).size!==times.length)throw Error('Choose a different time for each slot.')
+    return times.join(',')
+  }
+  function updateSlots(){
+    $('slotCount').textContent=times.length+(times.length===1?' post per day':' posts per day')
+    $('plusTime').disabled=times.length>=24
+    const node=$('slotPreview')
+    node.replaceChildren()
+    try{
+      const data=plannedTimes()
+      const dates=slots($('firstDay').value,data,selected.size,Date.now(),savedPosts.filter(p=>p.release&&!selected.has(p.id)).map(p=>p.release))
+      if(!dates.length){node.textContent='Select drafts to preview their release dates.';return}
+      let i=0
+      for(const id of selected){
+        const record=savedPosts.find(p=>p.id===id)
+        if(!record)continue
+        node.append(el('span',when(dates[i++])+' · '+record.title))
+      }
+    }catch(e){node.textContent=e.message}
+  }
+  function renderTimes(){
+    const box=$('slotEditor')
+    box.replaceChildren()
+    times.forEach((value,i)=>{
+      const ui=field('Release time '+(i+1),'time',value)
+      ui.input.oninput=()=>{times[i]=ui.input.value;updateSlots()}
+      const removeSlot=button('Remove',()=>{times.splice(i,1);renderTimes()})
+      removeSlot.setAttribute('aria-label','Remove time '+(i+1))
+      removeSlot.disabled=times.length===1
+      box.append(line(ui.box,removeSlot))
+    })
+    updateSlots()
+  }
+  $('firstDay').onchange=updateSlots
+  $('plusTime').onclick=()=>{
+    for(let i=0;i<24;i++){
+      const value=String((21+i)%24).padStart(2,'0')+':00'
+      if(!times.includes(value)){times.push(value);break}
+    }
+    renderTimes()
+  }
+  function weekView(data){
+    const box=$('week')
+    box.replaceChildren()
+    const start=Date.now()+7*86400000*week
+    for(let i=0;i<7;i++){
+      const stamp=start+86400000*i
+      const day=manilaDay(stamp)
+      const count=data.filter(item=>item.release&&manilaDay(Date.parse(item.release))===day).length
+      const b=button('',async()=>{
+        dayFilter=dayFilter===day?'':day
+        if(dayFilter)$('firstDay').value=day
+        await calendar()
+      })
+      b.append(el('small',new Date(stamp).toLocaleDateString('en-US',{timeZone:'Asia/Manila',weekday:'short'})),el('b',day.slice(-2)),el('span',count?String(count):'·'))
+      b.setAttribute('aria-pressed',day===dayFilter)
+      b.setAttribute('aria-label',day+' · '+count+' posts')
+      b.title=day
+      box.append(b)
+    }
+    $('weekRange').textContent=manilaDay(start)+' – '+manilaDay(start+6*86400000)
+  }
+  for(const [key,offset] of [['prevWeek',-1],['nextWeek',1],['allDays',0]]){
+    $(key).onclick=safe(async()=>{week=offset?week+offset:0;dayFilter='';await calendar()})
+  }
+  $('addEvery').onclick=safe(async()=>{
+    const added=[]
+    for(const {p,c} of finished){
+      if(await get('posts',c.id))continue
+      const post=await makePost(c,p)
+      if(post)added.push(post.id)
+    }
+    selected=new Set(added)
+    $('filterPosts').value='';dayFilter=''
+    await calendar();note(added.length+' new private drafts added.')
+  })
   async function calendar(){
     freeVideos()
     finished=[]
@@ -83,12 +162,24 @@ export function publishing({current,runScript,navigate,metadata}){
     }
     $('finished').replaceChildren(new Option('Choose an export',''))
     for(const [i,{c,p}] of finished.entries())$('finished').add(new Option(c.title+' · '+p.name,String(i)))
-    const posts=(await list('posts')).filter(p=>!$('filterPosts').value||p.format===$('filterPosts').value)
+    savedPosts=await list('posts')
+    const count=finished.filter(({c})=>!savedPosts.some(row=>row.id===c.id)).length
+    $('addEvery').textContent='Add all '+count+' ready'
+    $('addEvery').disabled=!count
+    const filters=$('filterPosts')
+    for(const option of filters.options){
+      const total=savedPosts.filter(p=>!option.value||p.format===option.value).length
+      option.textContent=({'':'All',vertical:'Shorts',horizontal:'Main videos'})[option.value]+' ('+total+')'
+    }
+    const filtered=savedPosts.filter(p=>!filters.value||p.format===filters.value)
+    weekView(filtered)
+    const posts=filtered.filter(p=>!dayFilter||p.release&&manilaDay(Date.parse(p.release))===dayFilter)
       .sort((a,b)=>(a.release||'z').localeCompare(b.release||'z')||b.created-a.created)
-    const visible=new Set(posts.filter(p=>!p.video).map(p=>p.id))
+    const visible=new Set(posts.filter(p=>!p.video&&p.state!=='Sending').map(p=>p.id))
     selected=new Set([...selected].filter(id=>visible.has(id)))
     $('posts').replaceChildren()
     function update(){
+      updateSlots()
       $('sendPosts').disabled=!selected.size
       $('schedule').disabled=!selected.size
       $('allPosts').checked=!!visible.size&&visible.size===selected.size
@@ -117,7 +208,7 @@ export function publishing({current,runScript,navigate,metadata}){
       }
       $('posts').append(article)
     }
-    if(!posts.length)$('posts').append(el('p','Add a finished video or export a clip in Review to get started.'))
+    if(!posts.length)$('posts').append(el('p',dayFilter?'Nothing scheduled for this day.':'Add a finished video or export a clip in Review to get started.'))
     $('allPosts').onchange=async()=>{selected=$('allPosts').checked?visible:new Set();await calendar()}
     update()
   }
@@ -162,6 +253,7 @@ export function publishing({current,runScript,navigate,metadata}){
     if(post.video||(await ids()).has(post.id))return
     const saved=await get('posts',post.id)
     if(!saved||saved.video||saved.state==='Sending')return
+    if(post.auto&&(!saved.auto||saved.release!==post.release))return
     const used=(await list('history')).filter(h=>h.video&&manilaDay(h.time)===manilaDay()).length
     if(used>=daily)throw Error('Daily upload limit reached. Remaining drafts are saved.')
     const blob=await get('media','post-'+post.id)
@@ -193,7 +285,10 @@ export function publishing({current,runScript,navigate,metadata}){
       if(!$('calendar').hidden)await calendar()
     }
   }
-  const chosen=async()=>(await list('posts')).filter(p=>selected.has(p.id)&&!p.video)
+  async function chosen(){
+    const posts=await list('posts')
+    return [...selected].map(id=>posts.find(p=>p.id===id)).filter(p=>p&&!p.video&&p.state!=='Sending')
+  }
   $('sendPosts').onclick=safe(async()=>send(await chosen()))
   async function schedule(posts,mode,day,times,confirmed=false,daily=autoSettings.daily){
     if(!posts.length)return
@@ -205,10 +300,14 @@ export function publishing({current,runScript,navigate,metadata}){
       Object.assign(p,{release:dates[i],privacy:'scheduled',auto:mode==='later',state:mode==='later'?'Queued':'Draft',daily})
       await put('posts',p)
     }
+    if(!$('calendar').hidden&&dates.length){
+      week=Math.floor((Date.parse(manilaDay(Date.parse(dates[0]))+'T12:00:00Z')-Date.parse(manilaDay()+'T12:00:00Z'))/604800000)
+      dayFilter=''
+    }
     if(mode==='now')await send(posts,daily,false)
     if(!$('calendar').hidden)await calendar()
   }
-  $('schedule').onclick=safe(async()=>schedule(await chosen(),$('timing').value,$('firstDay').value,$('times').value))
+  $('schedule').onclick=safe(async()=>schedule(await chosen(),$('timing').value,$('firstDay').value,plannedTimes()))
   $('saveAuto').onclick=safe(async()=>{
     const next={}
     for(const [key,value] of Object.entries(initial)){
@@ -249,10 +348,11 @@ export function publishing({current,runScript,navigate,metadata}){
     else await send(posts,script.daily,false)
   }
   function values(){
-    return Object.fromEntries([...$('settings').elements].map(input=>[input.name,input.type==='checkbox'?input.checked:input.value]))
+    return Object.fromEntries([...$('settings').elements].filter(x=>x.name).map(input=>[input.name,input.type==='checkbox'?input.checked:input.value]))
   }
   function fill(values){
     for(const input of $('settings').elements){
+      if(!input.name)continue
       if(input.type==='checkbox')input.checked=!!values[input.name]
       else input.value=values[input.name]??''
     }
@@ -316,6 +416,7 @@ export function publishing({current,runScript,navigate,metadata}){
       else $(key).value=value
     }
     $('firstDay').value=manilaDay()
+    renderTimes()
     if(local)setInterval(safe(async()=>{
       if(running||!connected)return
       const due=(await list('posts')).filter(p=>p.auto&&!p.video&&Date.parse(p.release)-Date.now()<10800000)

@@ -41,7 +41,7 @@ export function styleFor(template){
   return {template,look,layout,color,reveal,motion,offset:0,font:'Arial',position:layout==='split'?'seam':'lower',
     headline:true,hold:false,hookSeconds:2.4,series:'',visual:meme?'rays':'off',sound:meme?'hit':'off',db:-27,
     punch:meme,progress:false,pause:0,loop:false,censor:'keep',crop:50,manual:false,camX:15,camY:18,camSize:30,
-    cold:false,track:false,volume:.16,format:'vertical'}
+    panelHeight:38,gameSize:100,gameY:50,autoEffects:false,captions:true,cold:false,track:false,volume:.16,format:'vertical'}
 }
 export function words(cues){
   return cues.flatMap((c,index)=>{
@@ -85,7 +85,7 @@ export function project({name,duration,cues=[],flags=[],signals=[],context='',ur
   return {id:uid(),name,duration,cues,flags,signals,context,url,template,demo,muted,clips:[],ideas:[],updated:Date.now()}
 }
 export function checks(p,c){
-  const notes=[]
+  const notes=[...(c.warnings||[])]
   const total=durationOf(assemble(p,c))
   if(!total)notes.push('Empty selection')
   if(total>60&&c.style.format==='vertical')notes.push('Over one minute')
@@ -105,8 +105,8 @@ export function assemble(p,c){
   const speech=cleanCaptions(p.cues,p.flags)
   if(c.style.pause>0){
     let prev
-    for(const cue of speech){
-      if(prev&&cue.start-prev>c.style.pause)flags.push({mode:'cut',start:prev+.085,end:cue.start-.08})
+    for(const cue of words(speech)){
+      if(prev&&cue.start-prev>Math.max(.17,c.style.pause))flags.push({mode:'cut',start:prev+.085,end:cue.start-.08})
       prev=Math.max(prev||0,cue.end)
     }
   }
@@ -130,8 +130,9 @@ export function assemble(p,c){
       add(left,range.end)
     }
   }
+  const accents=speechBeats(p,c)
   let elapsed=0
-  return out.map(s=>{const offset=elapsed;elapsed+=s.end-s.start;return {...s,offset}})
+  return out.map(s=>{const offset=elapsed;elapsed+=s.end-s.start;return {...s,offset,accents}})
 }
 export const durationOf=parts=>parts.reduce((v,s)=>v+s.end-s.start,0)
 export function montage(p,items,kind,seconds,title=''){
@@ -160,21 +161,68 @@ export function montage(p,items,kind,seconds,title=''){
   }
   return {tracks,chapters}
 }
+// Filter words using their source timestamps before shifting, repeating or
+// joining spans. This same text drives video overlays and exported captions.
+export function segmentCue(row,seg){
+  if(!row)return null
+  const clip=seg.c
+  const keep=words([row]).filter(w=>!clip.cuts.some(r=>overlaps(w,r))&&
+    (seg.start==null||seg.freeze||overlaps(w,seg)))
+  if(!keep.length)return null
+  return {...row,start:keep[0].start,end:keep.at(-1).end,text:keep.map(w=>w.text).join(' '),words:keep}
+}
 export function subtitles(p,tracks){
   const out=[]
   let offset=0
+  const rows=cleanCaptions(p.cues,p.flags)
   for(const s of tracks){
     if(!s.card&&!s.freeze){
       const delay=s.c.style.offset/1000
-      for(const cue of cleanCaptions(p.cues,p.flags)){
+      for(const row of rows){
+        if(!overlaps(s,row))continue
+        const cue=segmentCue(row,s)
+        if(!cue)continue
         const start=Math.max(0,cue.start+delay-s.start)
         const end=Math.min(s.end-s.start,cue.end+delay-s.start)
-        if(end>start)out.push({start:offset+start,end:offset+end,text:cue.text})
+        if(end-start>=.001)out.push({start:offset+start,end:offset+end,text:cue.text})
       }
     }
     offset+=s.end-s.start
   }
   return out
+}
+export function spokenText(p,c){
+  const rows=cleanCaptions(p.cues,p.flags)
+  return [c,...c.parts].flatMap(part=>rows.filter(row=>overlaps(part,row))
+    .map(row=>segmentCue(row,{...part,c})?.text)).filter(Boolean).join(' ')
+}
+export function hookChoices(p,c){
+  const sentences=spokenText(p,c).split(/(?<=[.!?])\s+/)
+  const choices=[...sentences.filter(t=>/[!?]$/.test(t)),c.title,...sentences,c.context]
+  return [...new Set(choices.filter(Boolean).map(t=>t.trim().split(/\s+/).slice(0,6).join(' ').slice(0,80)).filter(Boolean))]
+}
+export function speechBeats(p,c){
+  if(!c.style.autoEffects)return []
+  const moments=cleanCaptions(p.cues,p.flags).filter(r=>[c,...c.parts].some(part=>overlaps(r,part)))
+  const tokens=words(moments).filter(t=>!c.cuts.some(r=>overlaps(r,t)))
+  const beats=[]
+  for(const [i,w] of tokens.entries()){
+    if(![c,...c.parts].some(part=>w.start>=part.start&&w.start<part.end))continue
+    const emphatic=/[!?]$|^(wait|look|finally|why|wow|no|grabe|what|yes)$/i.test(w.text)
+    const pause=!i||w.start-tokens[i-1].end>.3
+    if((emphatic||pause||i%7===0)&&w.start-(beats.at(-1)??-10)>=1.1)beats.push(w.start)
+  }
+  return beats
+}
+export function hypeMarkers(p){
+  const bins=new Map()
+  for(const w of words(cleanCaptions(p.cues,p.flags))){
+    if(!/\b(clip|wow|omg|finally|grabe|what|wait|haha|insane|yes|boom|crazy)\b|!+/i.test(w.text))continue
+    const bin=Math.floor(w.start/Math.max(5,p.duration/120))
+    const marker=bins.get(bin)||{at:w.start,count:0}
+    marker.count++;bins.set(bin,marker)
+  }
+  return [...bins.values()]
 }
 export const rule=(template,data)=>template.replace(/\{(title|context|transcript|sourceTitle|sourceUrl|start|end)\}/g,(_,key)=>data[key]??'')
 export const manilaDay=(t=Date.now())=>new Date(t+8*3600000).toISOString().slice(0,10)

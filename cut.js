@@ -1,14 +1,15 @@
-import {assemble,checks,durationOf,styleFor,templates,effects,looks,words} from './story.js'
+import {cropControls} from './framing.js'
+import {hookChoices,assemble,checks,durationOf,styleFor,templates,effects,looks,words} from './story.js'
 import {clock,clamp} from './clips.js'
 import {overlaps} from './planner.js'
 import {get,put} from './vault.js'
 import {$,button,el,options,line,safe,field} from './controls.js'
-const controls=[
+export const controls=[
   ['format','Format',{vertical:'1080 × 1920',horizontal:'1920 × 1080'}],
   ['look','Caption style',looks],['reveal','Reveal',{word:'One word',phrase:'Highlight word',build:'Build phrase'}],
   ['font','Font',['Arial','Impact','Georgia','Courier New','Anton','Barlow Condensed','Work Sans','Red Hat Mono','Montserrat','Luckiest Guy']],
   ['position','Position',['lower','center','upper','seam']],['offset','Offset (ms)',-5000,5000],
-  ['color','Highlight','color'],['series','Series badge','text'],['headline','On-screen title'],['hold','Show title throughout'],
+  ['color','Highlight','color'],['series','Series badge','text'],['captions','Show synchronized captions'],['autoEffects','Automatic effects on speech beats'],['headline','On-screen title'],['hold','Show title throughout'],
   ['hookSeconds','Hook duration',.1,30],['cold','Cold open at peak'],
   ['layout','Framing',{crop:'Center crop',face:'Follow face',blur:'Full frame · blur',white:'White editorial',split:'Facecam split'}],
   ['manual','Override automatic crop'],['crop','Position (%)',0,100],['camX','Facecam X (%)',0,100],['camY','Facecam Y (%)',0,100],['camSize','Facecam width (%)',5,100],
@@ -19,7 +20,9 @@ const controls=[
 ]
 export function initEdit(player,save){
   let p,c,original,at,undo,redo,mode,first,around,music,token=0
+  let selectedEffect=-1,selection=null,correction=null,drag=null
   const dialog=$('edit')
+  const drawSource=cropControls(player,()=>c.style,remember,refresh,()=>paint())
   options($('template'),Object.keys(templates))
   for(const [key,label,kind,max] of controls){
     const type=typeof kind==='number'?'number':typeof kind==='string'?kind:kind?'select':'checkbox'
@@ -37,11 +40,12 @@ export function initEdit(player,save){
   function history(from,to){
     if(!from.length)return
     to.push(structuredClone({c,cues:p.cues}))
-    const item=from.pop();c=item.c;p.cues=item.cues;first=null;refresh()
+    const item=from.pop();c=item.c;p.cues=item.cues;choose(mode);selectedEffect=-1;refresh()
   }
   $('undo').onclick=()=>history(undo,redo)
   $('redo').onclick=()=>history(redo,undo)
   function tool(name){
+    if(name==='design')queueMicrotask(()=>drawSource(at))
     for(const node of dialog.querySelectorAll('[data-tool]')){
       $(node.dataset.tool).hidden=name!==node.dataset.tool
       node.setAttribute('aria-pressed',String(name===node.dataset.tool))
@@ -62,7 +66,11 @@ export function initEdit(player,save){
     await player.seek(at)
     if(epoch!==token||!dialog.open)return
     const chain=assemble(p,c)
-    player.paint({c},at,Math.max(0,at-c.start),durationOf(chain),$('original').checked)
+    const active=chain.find(s=>!s.freeze&&s.start<=at&&s.end>at)
+    const elapsed=active?active.offset+at-active.start:Math.max(0,at-c.start)
+    player.paint(active||{c},at,elapsed,durationOf(chain),$('original').checked)
+    drawSource(at)
+    $('trimSummary').textContent=clock(c.start)+' – '+clock(c.end)+' · '+durationOf(chain).toFixed(1)+' s edited'
     $('quality').textContent=durationOf(chain).toFixed(1)+' s · '+(checks(p,c).join(' · ')||'Ready to export')
   }
   const paint=safe(()=>show())
@@ -90,6 +98,25 @@ export function initEdit(player,save){
     if(!(start>=0&&end-start>=.04&&end<=p.duration))throw Error('Keep both trim points inside the source.')
     remember();c.start=start;c.end=end;c.peak=clamp(c.peak,start,end);at=start;refresh()
   }
+  for(const [id,side,delta] of [['inMinus','start',-.5],['inPlus','start',.5],['outMinus','end',-.5],['outPlus','end',.5]]){
+    $(id).onclick=safe(()=>range(side==='start'?clamp(c.start+delta,0,c.end-.04):c.start,side==='end'?clamp(c.end+delta,c.start+.04,p.duration):c.end))
+  }
+  for(const id of ['trimStart','trimEnd']){
+    $(id).oninput=()=>{
+      const v=+$(id).value
+      $('trimSummary').textContent=clock(id==='trimStart'?v:c.start)+' – '+clock(id==='trimEnd'?v:c.end)
+      $('trimBar').style.left=100*Math.min(+$('trimStart').value,+$('trimEnd').value)/p.duration+'%'
+      $('trimBar').style.right=100*(1-Math.max(+$('trimStart').value,+$('trimEnd').value)/p.duration)+'%'
+    }
+    $(id).onchange=safe(()=>range(Math.min(c.end-.04,+$('trimStart').value),Math.max(c.start+.04,+$('trimEnd').value)))
+  }
+  $('newHook').onclick=()=>{
+    const list=hookChoices(p,c)
+    if(!list.length)return
+    remember();c.hook=list[(list.indexOf(c.hook)+1)%list.length]
+    $('hookTip').textContent=list.length>1?'Choose again to cycle options.':'Using the available title.'
+    refresh()
+  }
   $('markIn').onclick=safe(()=>range(at,c.end))
   $('markOut').onclick=safe(()=>range(c.start,at))
   $('addPart').onclick=()=>{if(p.duration-at>.05){remember();c.parts.push({start:at,end:Math.min(at+5,p.duration)});refresh()}}
@@ -109,6 +136,7 @@ export function initEdit(player,save){
       remember()
       obj[key]=value
       if(['camX','camY','camSize','crop'].includes(key))obj.manual=true
+      if(key==='crop')delete obj.gameX
       refresh()
     })
   }
@@ -126,14 +154,28 @@ export function initEdit(player,save){
   function addEffect(kind,when=at,text=''){
     remember()
     c.effects.push({kind,at:when,text:text||(kind==='Sound'?'pop':kind==='Action label'?'Watch here':'WOW'),length:kind==='Flash'?.15:.75,x:50,y:45})
+    selectedEffect=c.effects.length-1
     refresh()
   }
   for(const kind of effects)$('fx').append(button(kind,()=>addEffect(kind)))
   function removeItem(arr,item){return button('×',()=>{remember();arr.splice(arr.indexOf(item),1);refresh()})}
   function showParts(){
     $('effectList').replaceChildren()
-    for(const e of c.effects){
-      const entry=line(button(e.kind,()=>show(e.at)),number(e.at,'Effect time',v=>e.at=v),number(e.length,'Duration',v=>e.length=v,.05,10))
+    const track=$('effectTrack')
+    track.replaceChildren()
+    for(const [idx,e] of c.effects.entries()){
+      const select=()=>{
+        selectedEffect=idx;showParts()
+        return show(e.at)
+      }
+      const marker=button('',select)
+      marker.title=e.kind+' · '+clock(e.at)
+      marker.setAttribute('aria-label',marker.title)
+      marker.style.left=100*clamp((e.at-c.start)/(c.end-c.start),0,.98)+'%'
+      marker.style.width=100*clamp(e.length/(c.end-c.start),.015,1)+'%'
+      marker.setAttribute('aria-pressed',selectedEffect===idx)
+      track.append(marker)
+      const entry=line(button(e.kind,select),number(e.at,'Effect time',v=>e.at=v),number(e.length,'Duration',v=>e.length=v,.05,10))
       if(['Pop text','Action label','Sound'].includes(e.kind)){
         const input=el(e.kind==='Sound'?'select':'input')
         if(e.kind==='Sound')options(input,['pop','hit'])
@@ -143,6 +185,7 @@ export function initEdit(player,save){
         entry.append(input)
         if(e.kind!=='Sound')for(const key of ['x','y'])entry.append(number(e[key],key+' position',v=>e[key]=v,0,100))
       }
+      entry.classList.toggle('selected',idx===selectedEffect)
       entry.append(removeItem(c.effects,e));$('effectList').append(entry)
     }
     $('parts').replaceChildren()
@@ -153,40 +196,90 @@ export function initEdit(player,save){
         removeItem(list,part)))
     }
   }
-  const modes=['Preview','Start','End','Cut','Add part','Pop word']
-  function choose(modeName){
-    mode=modeName;first=null
+  const modes=['Preview','Start','End','Cut','Add part','Pop word','Correct word']
+  function clearWords(){
+    first=selection=correction=drag=null
+    $('selectionTools').hidden=$('wordEditor').hidden=true
+    for(const b of $('transcript').children)b.classList.remove('marked')
+  }
+  function choose(name){
+    mode=name;clearWords();$('transcript').classList.toggle('selecting',mode==='Cut')
     $('wordModes').replaceChildren(...modes.map(v=>{
       const b=button(v,()=>choose(v));b.setAttribute('aria-pressed',v===mode);return b
     }))
-    $('wordTip').textContent=['Cut','Add part'].includes(mode)?'Choose the first and last word.':'Choose a word to '+mode.toLowerCase()+'.'
+    $('wordTip').textContent=['Cut','Add part'].includes(mode)?'Select the first and last word, or drag across words. Click crossed-out words to restore the cut.':'Choose a word to '+mode.toLowerCase()+'.'
   }
+  function mark(a,b){
+    selection={start:Math.min(a.start,b.start),end:Math.max(a.end,b.end)}
+    $('selectionTools').hidden=false
+    for(const node of $('transcript').children)node.classList.toggle('marked',overlaps(selection,node.word))
+  }
+  function applyWords(action){
+    if(!selection)return
+    remember()
+    const span={...selection}
+    if(action==='Cut')c.cuts.push(span)
+    else c.parts.push(span)
+    choose(mode);refresh()
+  }
+  $('cutWords').onclick=()=>applyWords('Cut')
+  $('extraWords').onclick=()=>applyWords('Add part')
+  $('clearWords').onclick=()=>choose(mode)
   function wordClicked(w){
     if(mode==='Preview')return play(w.start)
     if(mode==='Start')return range(w.start,c.end)
     if(mode==='End')return range(c.start,w.end)
     if(mode==='Pop word'){at=w.start;return addEffect('Pop text',w.start,w.text)}
-    if(!first){first=w;$('wordTip').textContent='From “'+w.text+'” · choose the other endpoint.';return}
+    if(mode==='Correct word'){
+      correction=w
+      $('wordEditor').hidden=false
+      $('wordText').value=w.text;$('wordText').select()
+      return
+    }
+    if(mode==='Cut'&&c.cuts.some(r=>overlaps(w,r))){
+      remember();c.cuts=c.cuts.filter(r=>!overlaps(w,r));choose(mode);refresh();return
+    }
+    if(!first){first=w;mark(w,w);$('wordTip').textContent='From “'+w.text+'” · choose the other endpoint.';return}
+    mark(first,w)
+    if(mode==='Cut'&&!overlaps(selection,c)){first=null;return}
+    applyWords(mode)
+  }
+  $('correctWord').onclick=()=>{
+    const value=$('wordText').value.trim()
+    if(!correction||!value)return
+    const cue=correction.cue
     remember()
-    const span={start:Math.min(w.start,first.start),end:Math.max(w.end,first.end)}
-    if(mode==='Cut')c.cuts.push(span)
-    else c.parts.push(span)
+    const tokens=words([cue]).map(({text,start,end})=>({text,start,end}))
+    tokens[correction.slot].text=value
+    cue.words=tokens;cue.text=tokens.map(t=>t.text).join(' ')
     choose(mode);refresh()
   }
+  $('wordText').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('correctWord').click()}}
   function transcript(){
     const left=Math.max(0,c.start-around),right=c.end+around
-    const cues=p.cues.filter(w=>w.end>left&&w.start<right)
-    $('transcript').replaceChildren()
-    for(const word of words(cues)){
-      const b=button(word.text,()=>wordClicked(word))
-      b.dataset.left=word.start;b.dataset.right=word.end
-      b.dataset.cue=p.cues.indexOf(cues[word.index])
-      b.title=clock(word.start)
-      if(!overlaps(c,word))b.classList.add('outside')
-      if(c.cuts.some(r=>overlaps(r,word)))b.classList.add('cut')
-      $('transcript').append(b)
+    const cues=p.cues.filter(w=>w.end>left&&w.start<right||c.parts.some(part=>overlaps(w,part)))
+    const list=$('transcript')
+    list.replaceChildren()
+    for(const cue of cues){
+      for(const [slot,w] of words([cue]).entries()){
+        const word={...w,slot,cue}
+        const b=button(word.text,()=>wordClicked(word))
+        b.word=word
+        b.dataset.left=word.start;b.dataset.right=word.end
+        b.dataset.cue=p.cues.indexOf(cue)
+        b.title=clock(word.start)
+        b.onpointerdown=e=>{
+          if(e.button!==0||e.pointerType==='touch'&&mode!=='Cut')return
+          if(e.pointerType==='touch')e.preventDefault()
+          drag={start:word,end:word}
+          list.setPointerCapture(e.pointerId)
+        }
+        if(!overlaps(c,word))b.classList.add('outside')
+        if(c.cuts.some(r=>overlaps(r,word)))b.classList.add('cut')
+        list.append(b)
+      }
     }
-    if(!cues.length)$('transcript').textContent='No transcript here. Add a caption or transcribe this range in Review.'
+    if(!cues.length)list.textContent='No transcript here. Add a caption or transcribe this range in Review.'
     $('subtitles').replaceChildren()
     for(const cue of cues){
       const area=el('textarea');area.rows=2;area.value=cue.text
@@ -194,6 +287,25 @@ export function initEdit(player,save){
       $('subtitles').append(line(number(cue.start,'Caption start',v=>{cue.start=v;delete cue.words},0,cue.end-.01),number(cue.end,'Caption end',v=>{cue.end=v;delete cue.words},cue.start+.01),removeItem(p.cues,cue)),area)
     }
   }
+  const area=$('transcript')
+  area.onpointermove=e=>{
+    if(!drag)return
+    const hit=document.elementFromPoint(e.clientX,e.clientY)?.word
+    if(hit&&hit!==drag.end){drag.end=hit;mark(drag.start,hit)}
+  }
+  area.onpointercancel=clearWords
+  area.onpointerup=safe(e=>{
+    if(!drag)return
+    const {start,end}=drag;drag=null
+    if(area.hasPointerCapture(e.pointerId))area.releasePointerCapture(e.pointerId)
+    if(start===end)return wordClicked(start)
+    first=null;mark(start,end)
+    if(mode==='Cut'&&overlaps(c,selection)||mode==='Add part')applyWords(mode)
+  })
+  area.addEventListener('click',e=>{
+    // Pointer selection is handled on pointerup. Preserve keyboard activation.
+    if(e.detail&&e.target.word&&(e.pointerType!=='touch'||mode==='Cut'))e.stopPropagation()
+  },true)
   $('addCue').onclick=()=>{if(p.duration-at>.02){remember();p.cues.push({text:'New caption',start:at,end:Math.min(at+2,p.duration)});refresh()}}
   $('around').onclick=()=>{around+=30;transcript()}
   $('music').onchange=()=>{
@@ -204,6 +316,10 @@ export function initEdit(player,save){
   function refresh(){
     p.cues.sort((a,b)=>a.start-b.start)
     $('template').value=c.style.template
+    $('heightValue').textContent=c.style.panelHeight+'%'
+    $('trimStart').max=$('trimEnd').max=p.duration
+    $('trimStart').value=c.start;$('trimEnd').value=c.end
+    $('trimStart').oninput()
     const titles=[c.uploadTitle,c.hook,p.cues.find(w=>overlaps(c,w))?.text].filter(v=>v&&v!==c.title)
     $('titleIdeas').replaceChildren(...[...new Set(titles)].map(v=>button(v.slice(0,70),()=>{
       remember();c.title=v.slice(0,100);refresh()
@@ -216,7 +332,7 @@ export function initEdit(player,save){
     $('undo').disabled=!undo.length;$('redo').disabled=!redo.length
     transcript();showParts();paint()
   }
-  function close(){player.stop();dialog.close()}
+  function close(){token++;player.stop();dialog.close()}
   dialog.oncancel=()=>player.stop()
   $('cancelEdit').onclick=close
   async function commit(render){
@@ -228,18 +344,33 @@ export function initEdit(player,save){
   $('saveEdits').onclick=safe(()=>commit(false))
   $('saveExport').onclick=safe(()=>commit(true))
   dialog.onkeydown=safe(e=>{
-    if(e.target.matches('input,textarea,select'))return
+    if(e.target.matches('input,textarea,select')||e.altKey)return
     const key=e.key.toLowerCase()
-    if((e.ctrlKey||e.metaKey)&&key==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}
-    else if(!e.ctrlKey&&!e.metaKey&&['i','o','k','arrowleft','arrowright'].includes(key)){
-      e.preventDefault()
-      if(key.startsWith('arrow'))return show(at+(key==='arrowright'?.5:-.5))
-      $({i:'markIn',o:'markOut',k:'play'}[key]).click()
+    if(e.ctrlKey||e.metaKey){
+      if(key==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}
+      return
     }
+    if(e.repeat&&!key.startsWith('arrow'))return
+    if(key===' '&&e.target.matches('button,summary')&&e.target.matches(':focus-visible')&&e.target.id!=='cancelEdit')return
+    const actions={z:'Zoom',s:'Shake',f:'Flash',r:'Replay',p:'Pop text'}
+    if(![...Object.keys(actions),'x','i','o','k',' ','delete','arrowleft','arrowright'].includes(key))return
+    e.preventDefault()
+    if(key.startsWith('arrow'))return show(at+(key==='arrowright'?1:-1)*(e.shiftKey?1:.1))
+    if(actions[key])return addEffect(actions[key])
+    if(key==='delete'){
+      if(c.effects[selectedEffect]){remember();c.effects.splice(selectedEffect,1);selectedEffect=-1;refresh()}
+      return
+    }
+    if(key==='x')return applyWords('Cut')
+    $({i:'markIn',o:'markOut',k:'play',' ':'play'}[key]).click()
   })
   return async(project,clip)=>{
     p={...project,cues:structuredClone(project.cues)}
-    original=clip;c=structuredClone(clip);undo=[];redo=[];music=null;around=3
+    original=clip;c=structuredClone(clip)
+    c.style={...styleFor(c.style.template),...c.style}
+    selectedEffect=-1;$('hookTip').textContent=''
+    $('faceStatus').textContent='Drag either box or its lower corner. Find facecam can download a local detector from jsDelivr and Google.'
+    undo=[];redo=[];music=null;around=3
     const track=c.music?await get('media',c.music):null
     player.setMusic(track);$('music').value='';$('musicName').textContent=track?.name||'Speech lowers music automatically.'
     $('scrub').max=p.duration;at=c.start

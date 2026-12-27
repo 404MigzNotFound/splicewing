@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['speech.js', 'editor.js', 'workspace.js', 'workflow.js', 'transcribe.py', '.github/workflows/speech.yml']
+    paths: ['framing.js', 'speech.js', 'editor.js', 'workspace.js', 'workflow.js', 'transcribe.py', '.github/workflows/speech.yml']
 permissions:
   contents: read
 jobs:
