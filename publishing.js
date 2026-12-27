@@ -354,7 +354,7 @@ export function publishing({current,runScript,navigate,metadata}){
     for(const input of $('settings').elements){
       if(!input.name)continue
       if(input.type==='checkbox')input.checked=!!values[input.name]
-      else input.value=values[input.name]??''
+      else input.value=values[input.name]??({provider:'local',layout:'template'}[input.name]||'')
     }
   }
   $('settings').onsubmit=e=>e.preventDefault()

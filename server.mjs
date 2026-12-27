@@ -41,7 +41,7 @@ export async function rank(rows,key,send=fetch,provider='GROQ'){
 }
 
 export function localEditor({key=process.env.GROQ_API_KEY,send=fetch}={}){
-  const handleStudio=companion(send)
+  const handleStudio=companion(send,key)
   let active=false
   return http.createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store')

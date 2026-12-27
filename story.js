@@ -20,6 +20,7 @@ export const templates={
   'Meme Reveal':['meme','crop','#ffd466','word',3],
   'Skull Ending':['comic','face','#ff8669','phrase',3]
 }
+export const layouts={crop:'Center crop',face:'Follow face',fit:'Fit to frame',blur:'Blurred sides',white:'White frame',split:'Facecam split'}
 export const looks=['clean','creator','terminal','impact','podcast','explainer','story','reaction','editorial','boxed','yellow','facecam','rainbow','rapid','neon','lowercase','raw','meme','meme-phrase','comic','reaction-hits','off']
 export const effects=['Zoom','Shake','Flash','Freeze','Replay','Pop text','Action label','Sound']
 export const uid=()=>crypto.randomUUID()

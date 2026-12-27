@@ -31,15 +31,24 @@ async function save(req,path){
     next(size>MAX?Error('Maximum file size is 4 GB.'):null,chunk)
   }}),createWriteStream(path))
 }
+export function importError(stderr=''){
+  if(/not a bot|sign.in|login required|requires authentication|age.restrict/i.test(stderr))return 'The source requires sign-in or verification. Attach the original video with its link.'
+  if(/429|too many requests/i.test(stderr))return 'The source is rate limiting requests. Try later or attach your original file.'
+  if(/403|forbidden|video unavailable|private video|not available/i.test(stderr))return 'The source declined this request. Check access or attach your original video.'
+  if(/ffmpeg|ffprobe/i.test(stderr))return 'Check that FFmpeg and ffprobe are installed and on PATH.'
+  if(/javascript|js-runtime|js challenge|no such option|requested format|no video formats/i.test(stderr))return 'Update yt-dlp with its default dependencies and use Node 24. You can also attach the original video.'
+  return 'Link import failed. Check yt-dlp, FFmpeg and source access or attach the matching video.'
+}
 function execute(command,args,signal,cwd){
   return new Promise((resolve,reject)=>{
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|YOUTUBE)/i.test(k)))
-    const proc=spawn(command,args,{cwd,signal,env,windowsHide:true,stdio:['ignore','pipe','ignore']})
+    const proc=spawn(command,args,{cwd,signal,env,windowsHide:true,stdio:['ignore','pipe','pipe']})
     const chunks=[]
-    let bytes=0
+    let bytes=0,stderr=''
+    proc.stderr.on('data',chunk=>{stderr=(stderr+chunk.toString()).slice(-4096)})
     proc.stdout.on('data',chunk=>{if((bytes+=chunk.length)>48000000)proc.kill();else chunks.push(chunk)})
     proc.on('error',()=>reject(Error('Check the local installation of '+command+'.')))
-    proc.on('close',code=>code?reject(Error(command+' could not finish. Check dependencies and source availability.')):resolve(Buffer.concat(chunks).toString().trim()))
+    proc.on('close',code=>code?reject(Error(command==='yt-dlp'?importError(stderr):command+' could not finish. Check dependencies and source availability.')):resolve(Buffer.concat(chunks).toString().trim()))
   })
 }
 export function uploadMetadata(data){
@@ -77,7 +86,7 @@ export async function upload(send,access,file,meta,signal){
 export function isStreaming(value){
   return ['is_live','is_upcoming'].includes(value.trim())
 }
-export function companion(send=fetch){
+export function companion(send=fetch,groq=process.env.GROQ_API_KEY){
   let client,tokens,pending,working=false
   const intents=new Map(),completed=new Map()
   const allowed=new Set(['status','connect','disconnect','ticket','upload','convert','source','analyze','detect'])
@@ -108,7 +117,7 @@ export function companion(send=fetch){
       const binary=['analyze','upload','convert'].includes(action)
       const params=new URL(req.url,origin).searchParams
       const data=binary?Object.fromEntries(params):await json(req)
-      if(action==='status')return reply(200,{connected:!!tokens,providers:['GROQ','OPENAI','ANTHROPIC','GEMINI'].filter(name=>process.env[name+'_API_KEY'])})
+      if(action==='status')return reply(200,{connected:!!tokens,providers:['GROQ','OPENAI','ANTHROPIC','GEMINI'].filter(name=>name==='GROQ'?!!groq:!!process.env[name+'_API_KEY'])})
       if(action==='connect'){
         const {client_id,client_secret}=data.installed||{}
         if(!client_id?.endsWith('.apps.googleusercontent.com')||!client_secret)fail('Choose a Google Desktop OAuth client JSON file.')
@@ -154,11 +163,13 @@ export function companion(send=fetch){
       if(binary)await save(req,input)
       if(action==='source'||action==='detect'){
         if(!sourceKind(data.url)||data.authorized!==true)fail('Confirm permission and enter a YouTube, Twitch or Kick URL.')
+        const common=['--ignore-config','--no-playlist','--no-cache-dir','--no-progress','--socket-timeout','20','--retries','2']
+        if(sourceKind(data.url)==='YouTube')common.push('--js-runtimes','node:'+process.execPath)
         const live=data.mode==='live'||(action==='detect'||data.mode==='auto')&&isStreaming(await execute('yt-dlp',
-          ['--ignore-config','--no-playlist','--no-warnings','--no-cache-dir','--simulate','--print','%(live_status)s','--',data.url],signal,dir))
+          [...common,'--simulate','--print','%(live_status)s','--',data.url],signal,dir))
         if(action==='detect')return reply(200,{mode:live?'live':'video'})
-        const args=['--ignore-config','--no-playlist','--no-progress','--no-warnings','--max-filesize','4G','--no-cache-dir',
-          '--restrict-filenames','--merge-output-format','mp4','--remux-video','mp4','-f','bv[height<=1080][vcodec^=avc]+ba[ext=m4a]/b[height<=1080]/best',
+        const args=[...common,'--max-filesize','4G',
+          '--restrict-filenames','--merge-output-format','mp4','--remux-video','mp4','-f','bv[height<=1080][vcodec^=avc]+ba[ext=m4a]/b[height<=1080]/bv[height<=1080]+ba/best',
           '-o','source.%(ext)s','--print','after_move:filepath','--no-simulate']
         if(live)args.push('--wait-for-video','30','--downloader','ffmpeg','--downloader-args','ffmpeg_o:-t '+limit(data.seconds,10,1800))
         const result=await execute('yt-dlp',[...args,'--',data.url],signal,dir)

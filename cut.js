@@ -1,5 +1,5 @@
 import {cropControls} from './framing.js'
-import {draftFields,hookChoices,assemble,checks,durationOf,styleFor,templates,effects,looks,words} from './story.js'
+import {layouts,draftFields,hookChoices,assemble,checks,durationOf,styleFor,templates,effects,looks,words} from './story.js'
 import {clock,clamp} from './clips.js'
 import {overlaps} from './planner.js'
 import {get,put} from './vault.js'
@@ -11,7 +11,6 @@ export const controls=[
   ['position','Position',['lower','center','upper','seam']],['offset','Offset (ms)',-5000,5000],
   ['color','Highlight','color'],['series','Series badge','text'],['captions','Show synchronized captions'],['autoEffects','Automatic effects on speech beats'],['headline','On-screen title'],['hold','Show title throughout'],
   ['hookSeconds','Hook duration',.1,30],['cold','Cold open at peak'],
-  ['layout','Framing',{crop:'Center crop',face:'Follow face',blur:'Full frame · blur',white:'White editorial',split:'Facecam split'}],
   ['manual','Override automatic crop'],['crop','Position (%)',0,100],['camX','Facecam X (%)',0,100],['camY','Facecam Y (%)',0,100],['camSize','Facecam width (%)',5,100],
   ['motion','Motion',{0:'Off',1:'Subtle',2:'Balanced',3:'Punchy'}],['visual','Visual accents',{off:'Off',frame:'Frame bursts',rays:'Reaction rays'}],
   ['sound','Sound accents',{off:'Off',pop:'Soft pop',hit:'Impact'}],['db','Accent level (dB)',-60,-8],
@@ -24,6 +23,7 @@ export function initEdit(player,save){
   const dialog=$('edit')
   const drawSource=cropControls(player,()=>c.style,remember,refresh,()=>paint())
   options($('template'),Object.keys(templates))
+  options($('editLayout'),layouts)
   for(const [key,label,kind,max] of controls){
     const type=typeof kind==='number'?'number':typeof kind==='string'?kind:kind?'select':'checkbox'
     const {box,input}=field(label,type,'',type==='select'?kind:null)
@@ -148,6 +148,8 @@ export function initEdit(player,save){
       }
       remember()
       obj[key]=value
+      if(key==='layout'&&value==='split')obj.position='seam'
+      if(key==='layout'&&value!=='split'&&obj.position==='seam')obj.position='lower'
       if(['camX','camY','camSize','crop'].includes(key))obj.manual=true
       if(key==='crop')delete obj.gameX
       refresh()

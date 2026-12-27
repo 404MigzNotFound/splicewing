@@ -88,13 +88,13 @@ export function draw(g,frame,p,segment,at,elapsed,duration,original=false,face=n
   const focus=!s.manual&&face&&s.layout==='face'?face.x:s.crop/100
   const zoom=1+(beat?.11:0)+(effect('Zoom')?.27:0)+(s.punch?Math.max(0,1-(elapsed%2)*3)*.12:0)+s.motion*.042*zoomPhase
   if(!original&&effect('Shake')){g.translate(w*.012*Math.sin(89*at),h*.008*Math.cos(104*at));g.translate(w/2,h/2);g.scale(1.04,1.04);g.translate(-w/2,-h/2)}
-  if(original||['white','blur'].includes(s.layout)){
+  if(original||['white','blur','fit'].includes(s.layout)){
     if(!original&&s.layout==='blur'){
       g.save();g.filter='blur('+Math.round(unit*.03)+'px) brightness(52%)'
       panel(g,frame,sw,sh,-40,-40,w+80,h+80,.5,1);g.restore()
     }
     if(!original&&s.layout==='white'){g.fillStyle='#faf8ef';g.fillRect(0,0,w,h)}
-    const fit=Math.min(w/sw,h/sh)*(original?1:Math.min(1.25,zoom))
+    const fit=Math.min(w/sw,h/sh)*(original||s.layout==='fit'?1:Math.min(1.25,zoom))
     g.drawImage(frame,(w-sw*fit)/2,(h-sh*fit)/2,sw*fit,sh*fit)
   }else if(s.layout==='split'){
     const top=h*(s.panelHeight??38)/100

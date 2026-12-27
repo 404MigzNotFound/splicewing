@@ -1,12 +1,12 @@
 import {clock,clamp,srt} from './clips.js'
 import {overlaps,cleanCaptions} from './planner.js'
 import {draw} from './drawing.js'
-import {draftFields,scored,hypeMarkers,spokenText,speechBeats,looks,templates,styleFor,project,newClip,optionsFor,shortlist,words,checks,assemble,subtitles,montage,durationOf,uid} from './story.js'
+import {layouts,draftFields,scored,hypeMarkers,spokenText,speechBeats,looks,templates,styleFor,project,newClip,optionsFor,shortlist,words,checks,assemble,subtitles,montage,durationOf,uid} from './story.js'
 import {api,local,get,put,list,remove,saveProject} from './vault.js'
 import {archive} from './archive.js'
 import {Player} from './playback.js'
 import {initEdit,controls} from './cut.js'
-import {makeSource,analyze,models,speech,ai,rules,acquire} from './workflow.js'
+import {makeSource,analyze,models,ensureSpeech,speech,ai,rules,acquire} from './workflow.js'
 import {publishing} from './publishing.js'
 import {$,button,field,el,line,row,safe,options,note,modal,download,busy} from './controls.js'
 
@@ -51,7 +51,36 @@ const captionText=c=>spokenText(p,c)
 const safeFrame=(c)=>c.start>=0&&c.start<c.end&&c.end<=p.duration+.01
 const publisher=publishing({current,runScript,navigate,metadata})
 const overrides={}
+options($('batchLayout'),layouts)
+options($('scriptLayout'),{template:'Template default',...layouts})
+function showLayouts(){
+  const horizontal=$('outFormat').value==='horizontal'
+  const defaultLayout=styleFor(template).layout
+  const selection=overrides.layout||defaultLayout
+  const scene=player.scene(2),sample=demoProject()
+  $('layoutChoices').classList.toggle('horizontal',horizontal)
+  $('layoutChoices').replaceChildren()
+  for(const [id,label] of Object.entries(layouts)){
+    const canvas=el('canvas')
+    canvas.width=horizontal?192:108;canvas.height=horizontal?108:192
+    const c=newClip(sample,{start:0,end:5},template)
+    Object.assign(c.style,{layout:id,headline:false,captions:false,motion:0,visual:'off',punch:false})
+    draw(canvas.getContext('2d'),scene,sample,{c},2,2,5,false,id==='face'?{x:.45,y:.5}:null)
+    const b=button('',()=>{
+      overrides.layout=id
+      for(const option of $('layoutChoices').children)option.setAttribute('aria-pressed',option===b)
+      $('resetLayout').disabled=false
+      samplePreview()
+    })
+    b.dataset.layout=id;b.setAttribute('aria-pressed',selection===id)
+    b.append(canvas,el('span',label));$('layoutChoices').append(b)
+  }
+  $('resetLayout').disabled=!overrides.layout
+}
+$('resetLayout').onclick=()=>{delete overrides.layout;showLayouts();samplePreview()}
+$('outFormat').onchange=()=>{showLayouts();samplePreview()}
 function resetControls(){
+  showLayouts()
   const initial=styleFor(template)
   $('projectStyle').replaceChildren()
   for(const [key,name,kind,max] of controls){
@@ -76,7 +105,7 @@ $('resetStyle').onclick=()=>{
   $('initialPause').value=0;$('initialHook').value=2.4
   resetControls();samplePreview()
 }
-for(const key of ['outFormat','initialReveal','initialLook','initialHook','initialPause'])$(key).onchange=()=>samplePreview()
+for(const key of ['initialReveal','initialLook','initialHook','initialPause'])$(key).onchange=()=>samplePreview()
 $('workflowPreview').onclick=()=>{
   const canvas=el('canvas','','workflowCanvas')
   const format=$('settings').elements.namedItem('format').value
@@ -89,6 +118,7 @@ $('workflowPreview').onclick=()=>{
   const sample=demoProject()
   const c=newClip(sample,{start:0,end:5,title:'The last light'},select)
   c.style.format=format
+  if($('scriptLayout').value!=='template')c.style.layout=$('scriptLayout').value
   let original=false,playing=true,frame,t=0,last=performance.now()
   function redraw(now=performance.now()){
     cancelAnimationFrame(frame)
@@ -129,7 +159,22 @@ for(const id of ['model','scriptModel']){
     option.disabled=true;option.textContent+=' · local edition'
   }
 }
-options($('provider'),{local:'Local · no key'})
+function providerOptions(){
+  for(const id of ['provider','scriptProvider']){
+    options($(id),{local:'Local · no key'})
+    for(const name of new Set(['GROQ',...providers])){
+      const available=providers.includes(name)
+      const option=new Option(name==='GROQ'?'Groq'+(available?'':' · setup required'):name,name)
+      option.disabled=!available
+      $(id).add(option)
+    }
+  }
+  $('providerSetup').hidden=providers.includes('GROQ')
+}
+providerOptions()
+$('provider').onchange=()=>{
+  $('providerHelp').textContent=$('provider').value==='local'?'Local picks use scenes, sound and any captions.':$('provider').value+' receives transcript excerpts for ranking. Without captions Studio first transcribes locally. API charges may apply.'
+}
 for(const node of document.querySelectorAll('.localHelp')){
   if(local)node.textContent='Local edition · link imports require yt-dlp and FFmpeg. Advanced speech needs faster-whisper.'
   else{
@@ -347,6 +392,7 @@ function stats(){
   const n=kept()
   $('clipTotal').textContent=p.clips.length+' clips'
   $('stats').textContent=n.length+' kept · '+n.filter(ready).length+' ready'
+  $('applyLayout').disabled=!n.length
   $('countdown').disabled=n.length<2||n.length>5
   $('prepare').disabled=$('recap').disabled=!n.length
   $('allDrafts').disabled=$('zip').disabled=!n.some(ready)
@@ -372,6 +418,8 @@ async function cardVideo(c,video){
 function review(){
   releasePreviewUrls()
   $('projectTitle').textContent=p.name
+  $('rankStatus').textContent=p.ranking||'Local or manual selection'
+  $('batchLayout').value=kept()[0]?.style.layout||styleFor(p.template).layout
   $('facts').textContent=[clock(p.duration),words(p.cues).length+' words',p.language,p.minutes?p.minutes+' min scanned':''].filter(Boolean).join('  ·  ')
   drawWave();stats();ideas()
   $('regions').replaceChildren()
@@ -405,7 +453,7 @@ function review(){
     }
     check.setAttribute('aria-label','Keep clip '+(i+1))
     card.append(line(badge,label),stamp,el('h3',c.title),el('p','On screen · '+c.hook),el('p','YouTube · '+c.uploadTitle),
-      el('p',c.style.template+' · '+c.reason+' · peak '+clock(c.peak)),el('small',issues.join(' · ')||(ready(c)?'Ready to post':'Ready to export')),actions)
+      el('p',c.style.template+' · '+layouts[c.style.layout]+' · '+c.reason+' · peak '+clock(c.peak)),el('small',issues.join(' · ')||(ready(c)?'Ready to post':'Ready to export')),actions)
     if(ready(c))card.append(finishedButtons(c))
     const files=el('details')
     files.append(el('summary','Files'),row(button('Title .txt',()=>download(new Blob([c.uploadTitle],{type:'text/plain'}),'title.txt')),button('Metadata',()=>download(json(metadata(c)),'metadata.json')),button('SRT',()=>download(new Blob([subtitle(c)]),'captions.srt'))))
@@ -426,6 +474,19 @@ const edit=initEdit(player,async(old,c,cues,render)=>{
   if(render)await batch([c])
 })
 for(const id of ['selectNone','selectAll'])$(id).onclick=safe(async()=>{for(const c of p.clips)c.checked=id==='selectAll';await commit()})
+$('applyLayout').onclick=safe(async()=>{
+  const layout=$('batchLayout').value
+  const changed=kept().filter(c=>c.style.layout!==layout)
+  if(!changed.length)return
+  if(changed.some(ready)&&!confirm('Replace the layout and clear affected exports? Calendar copies stay unchanged.'))return
+  for(const c of changed){
+    c.style.layout=layout
+    if(layout==='split')c.style.position='seam'
+    else if(c.style.position==='seam')c.style.position='lower'
+    invalidate(c)
+  }
+  await commit()
+})
 $('applyLook').onclick=safe(async()=>{
   for(const c of kept()){
     c.style={...styleFor($('batchLook').value),format:c.style.format}
@@ -503,7 +564,9 @@ async function runScript(script,signal,step){
   }
   const total=script.url&&mode==='live'?script.segments:1
   let next,remaining=script.max
-  const options={...script,mode,authorized:true,provider:'local',target:0,scan:'auto',language:'auto'}
+  const provider=script.provider||'local'
+  if(provider!=='local'&&!providers.includes(provider))throw Error('Configure '+provider+' in the local companion before running this workflow.')
+  const options={...script,mode,authorized:true,provider,target:0,scan:'auto',language:'auto',requireProvider:true}
   const prefetch=()=>acquire(options,signal).then(file=>({file}),error=>({error}))
   for(let i=0;i<total&&remaining>0;i++){
     signal.throwIfAborted()
@@ -515,12 +578,20 @@ async function runScript(script,signal,step){
       await create(options,result.file,signal,step)
     }else{
       if(!p)throw Error('Open a project first or provide a source URL.')
-      if(!p.cues.length&&script.model!=='off'){
-        await speech(p,file,options,signal,step)
+      if(!p.cues.length&&(script.model!=='off'||provider!=='local')){
+        await ensureSpeech(p,file,options,signal,step)
         invalidateAll()
       }
     }
-    const items=kept().filter(c=>c.score>=script.minimum).slice(0,Math.min(script.count,remaining))
+    let choices=kept().filter(c=>c.score>=script.minimum)
+    if(!script.url&&provider!=='local'&&choices.length){
+      step('Ranking kept clips with '+provider+'…')
+      const order=await ai(choices.map(c=>({words:captionText(c)})),provider,signal)
+      const top=order.map(row=>choices[row.id])
+      choices=[...top,...choices.filter(c=>!top.includes(c))]
+      p.ranking=provider+' ranked kept clips'
+    }
+    const items=choices.slice(0,Math.min(script.count,remaining))
     for(const c of items){invalidate(c);rules(p,c,script)}
     await renderBatch(items,signal,step)
     remaining-=items.length
@@ -534,7 +605,8 @@ async function boot(){
   if(local){
     const status=await api('status')
     providers=status.providers
-    for(const name of providers)for(const select of ['provider','writer'])$(select).add(new Option(name,name))
+    providerOptions()
+    for(const name of providers)$('writer').add(new Option(name,name))
   }
   await publisher.setup()
   const id=location.hash.slice(1)

@@ -1,4 +1,4 @@
-import {spokenText,sourceKind,styleFor,optionsFor,shortlist,newClip,scored,rule,templates,project} from './story.js'
+import {layouts,spokenText,sourceKind,styleFor,optionsFor,shortlist,newClip,scored,rule,templates,project} from './story.js'
 import {api,local} from './vault.js'
 import {sample} from './signals.js'
 import {parse} from './clips.js'
@@ -7,7 +7,9 @@ import {cleanCaptions,overlaps} from './planner.js'
 export const models={'off':'Use captions or signals','browser':'Browser · Whisper Tiny','tiny.en':'Fast · English','tiny':'Fast · multilingual','base.en':'Balanced · English','base':'Balanced · multilingual','small.en':'Small · English','small':'Small · multilingual','medium':'Medium · multilingual'}
 export function validate(form){
   if(!form||typeof form!=='object')throw Error('Choose a workflow.')
-  const result={}
+  const result={layout:form.layout||'template',provider:form.provider||'local'}
+  if(result.layout!=='template'&&!Object.hasOwn(layouts,result.layout))throw Error('Invalid video layout.')
+  if(!['local','GROQ','OPENAI','ANTHROPIC','GEMINI'].includes(result.provider))throw Error('Invalid ranking provider.')
   for(const [name,min,max] of [['segments',1,48],['seconds',10,1800],['count',1,12],['minimum',0,99],['max',1,30],['daily',1,50]]){
     const n=Number(form[name])
     if(!Number.isInteger(n)||n<min||n>max)throw Error(name+' must be between '+min+' and '+max+'.')
@@ -29,6 +31,7 @@ export function rules(p,c,script){
   c.description=rule(script.description,data).slice(0,4500)
   c.tags=[c.tags,script.tags].filter(Boolean).join(', ').slice(0,420)
   c.style={...styleFor(script.template),format:script.format}
+  if(script.layout&&script.layout!=='template')c.style.layout=script.layout
   return c
 }
 export async function acquire(opts,signal){
@@ -97,19 +100,34 @@ export async function speech(p,file,opts,signal,note,range){
 export async function ai(pool,provider,signal){
   if(!provider||provider==='local')return []
   const rows=pool.slice(0,80).map((c,id)=>({id,text:c.words?.slice(0,420)})).filter(w=>w.text).slice(0,16)
-  if(!rows.length)return []
+  if(!rows.length)throw Error(provider+' needs spoken words. Attach timed captions or select a speech model.')
   if(!local)throw Error('AI ranking needs the local companion.')
   const res=await fetch('/api/rank',{method:'POST',headers:{'Content-Type':'application/json','X-Provider':provider},body:JSON.stringify(rows),signal})
   const data=await res.json()
   if(!res.ok)throw Error(data.error)
-  return data.clips||[]
+  if(!data.clips?.length)throw Error(provider+' returned no usable rankings.')
+  return data.clips
+}
+export async function ensureSpeech(p,file,opts,signal,note){
+  if(p.cues.length)return
+  let model=opts.model||'off'
+  if(model==='off'){
+    if(!opts.provider||opts.provider==='local')return
+    model=p.duration<=600&&file?.size<=200*1024**2?'browser':'base'
+  }
+  try{await speech(p,file,{...opts,model},signal,note)}
+  catch(error){
+    signal.throwIfAborted()
+    if(model!=='browser'||!local||opts.model==='browser')throw error
+    note('Browser speech unavailable. Trying the desktop speech engine…')
+    await speech(p,file,{...opts,model:'base'},signal,note)
+  }
 }
 export async function analyze(p,file,player,opts,signal,note){
   const warnings=[]
-  if(!p.cues.length&&opts.model&&opts.model!=='off'){
-    try{await speech(p,file,opts,signal,note)}
-    catch(e){signal.throwIfAborted();warnings.push(e.message)}
-  }
+  const external=opts.provider&&opts.provider!=='local'
+  try{await ensureSpeech(p,file,opts,signal,note)}
+  catch(e){signal.throwIfAborted();if(opts.requireProvider&&external)throw e;warnings.push(e.message)}
   if(file&&!p.signals.some(s=>s.motion!==undefined)){
     p.signals.push(...await sample(file,player.src,p.duration,signal,note))
   }
@@ -117,11 +135,24 @@ export async function analyze(p,file,player,opts,signal,note){
   note('Ranking moments…')
   const choices=optionsFor(p,opts.count,opts.target,opts.template)
   let ranked=[]
-  try{ranked=await ai(choices.pool,opts.provider,signal)}catch(e){signal.throwIfAborted();warnings.push(e.message+' Using local picks.')}
+  if(external){
+    note('Ranking excerpts with '+opts.provider+'…')
+    try{ranked=await ai(choices.pool,opts.provider,signal)}
+    catch(e){signal.throwIfAborted();if(opts.requireProvider)throw e;warnings.push(e.message+' Using local picks.')}
+  }
   const picks=shortlist(p,choices,ranked)
+  const used=picks.filter(pick=>Number.isInteger(pick.id)).length
+  if(external&&!used&&ranked.length){
+    const warning=opts.provider+' suggestions could not fit these clip boundaries.'
+    if(opts.requireProvider)throw Error(warning)
+    warnings.push(warning)
+  }
+  p.ranking=used?opts.provider+' · '+used+' of '+picks.length+' picks':'Local selection'+(external?' · '+opts.provider+' unused':'')
+  if(!picks.length)throw Error('No playable moments found. Check the duration or exclusions.')
   const clips=picks.map(item=>{
     const c=newClip(p,item,opts.template)
     c.style={...c.style,...opts.style,format:opts.format}
+    if(opts.style?.layout&&!opts.style.position)c.style.position=c.style.layout==='split'?'seam':'lower'
     return c
   })
   p.ideas=choices.pool.slice(0,40).map(item=>({...item,...scored(p,item)}))

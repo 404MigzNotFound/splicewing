@@ -181,3 +181,17 @@ progress{margin:18px 0 0;width:100%;accent-color:var(--acid)}
  #nudge button{padding:4px 6px}
  #projectStyle input[type=color]{min-width:0}
 }
+
+.layouts{margin:18px 0 10px;padding:14px 0;border-block:1px solid var(--line)}
+.layouts h3{margin:0;font-size:15px}
+#resetLayout{font-size:12px;padding:4px 9px}
+#layoutChoices{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin:11px 0}
+#layoutChoices button{display:flex;flex-direction:column;align-items:center;gap:7px;padding:10px 3px 7px;font-size:11px;line-height:1.3;background:#11141a}
+#layoutChoices button:hover{border-color:var(--blue)}
+#layoutChoices button[aria-pressed=true]{border-color:var(--acid);background:#293222}
+#layoutChoices canvas{width:auto;height:74px;border-radius:4px;box-shadow:0 0 0 1px #ffffff21}
+#layoutChoices.horizontal canvas{height:auto;width:94%;margin-block:auto}
+#review .bar label{width:158px}
+#rankStatus{white-space:normal}
+@media(max-width:1140px){#layoutChoices{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:880px) and (min-width:610px){#layoutChoices{grid-template-columns:repeat(6,minmax(0,1fr))}}

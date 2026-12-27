@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Splicewing Studio · Projects and publishing</title>
-<link rel="icon" href="wing.svg"><link rel="stylesheet" href="production.css?v=4">
-<script type="module" src="production.js?v=4"></script>
+<link rel="icon" href="wing.svg"><link rel="stylesheet" href="production.css?v=5">
+<script type="module" src="production.js?v=5"></script>
 </head>
 <body>
 <header><a href="./" class="brand"><img src="wing.svg" width="32" height="32" alt=""> Splicewing <span>STUDIO</span></a>
@@ -34,8 +34,14 @@
 <div class="stack">
 <div class="panel">
 <div class="line"><h2>Editing direction</h2><span class="pill">1080p</span></div>
+<section class="layouts" aria-label="Video layout">
+<div class="line"><h3>Video layout</h3><button id="resetLayout">Use template layout</button></div>
+<div id="layoutChoices" role="group" aria-label="Choose video layout"></div>
+<div class="grid"><label>Format<select id="outFormat"><option value="vertical">Shorts · 9:16</option><option value="horizontal">Video · 16:9</option></select></label>
+<label>Length<select id="target"><option value="0">Auto</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="90">90 s</option><option value="180">3 min</option></select></label></div>
+</section>
 <div class="grid"><label>Kind of edit<select id="kind"><option>Standard clips</option><option>Meme edit</option></select></label>
-<label>Clip suggestions<select id="amount"><option value="0">Auto</option><option>3</option><option>5</option><option>8</option><option>10</option><option>12</option></select></label></div>
+<label>Clip suggestions<select id="amount"><option value="0">Auto</option><option>1</option><option>2</option><option>3</option><option>5</option><option>8</option><option>10</option><option>12</option></select></label></div>
 <div id="gallery"></div>
 <details id="sampleView"><summary>Preview this template</summary>
 <canvas id="sampleCanvas" width="360" height="640" aria-label="Animated template demo"></canvas>
@@ -51,13 +57,12 @@
 <div id="projectStyle" class="grid"></div>
 <button id="resetStyle">Use template defaults</button></details>
 <div class="grid">
-<label>Length<select id="target"><option value="0">Auto</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="90">90 s</option><option value="180">3 min</option></select></label>
-<label>Format<select id="outFormat"><option value="vertical">Shorts · 9:16</option><option value="horizontal">Video · 16:9</option></select></label>
 <label>Transcription<select id="model"></select></label>
 <label>Spoken language<select id="language"><option value="auto">Auto</option><option value="en">English</option><option value="tl">Tagalog</option><option value="es">Spanish</option></select></label>
 <label>Long recordings<select id="scan"><option value="auto">Fast after 2 hours</option><option value="fast">Fast scan</option><option value="full">Full transcript</option></select></label>
 <label>Clip selection<select id="provider"></select></label></div>
-<p>Optional AI providers receive transcript excerpts. Local picks work without a key. Browser speech downloads Whisper Tiny on first use.</p>
+<p id="providerHelp">Optional AI providers receive transcript excerpts. Browser speech downloads Whisper Tiny on first use.</p>
+<p id="providerSetup" hidden>Groq needs the <a href="http://127.0.0.1:4178/studio.html" target="_blank" rel="noopener">local Studio</a> running with GROQ_API_KEY. <a href="https://github.com/404MigzNotFound/splicewing#local-companion" target="_blank" rel="noopener">Setup guide ↗</a></p>
 </div>
 <div class="panel"><h2>Project history</h2><div id="history"></div><p>Projects and finished videos are saved in this browser. Download important exports before clearing site data.</p></div>
 </div>
@@ -75,6 +80,7 @@
 </div>
 <div class="line heading"><div><h2 id="clipTotal">Clips</h2><p id="stats"></p></div>
 <div class="row"><select id="batchLook" aria-label="Template for kept clips"></select><button id="applyLook">Apply to kept</button><select id="writer" aria-label="Title provider"><option value="local">Local titles</option></select><button id="retitle">Rewrite titles</button><button id="rescan">Rescan</button></div></div>
+<div class="row bar"><label>Video layout<select id="batchLayout"></select></label><button id="applyLayout">Apply layout to kept</button><span id="rankStatus" class="pill"></span></div>
 <div class="row bar"><button id="prepare" class="go">Export kept</button><button id="zip">Download ZIP</button><button id="allDrafts">Add ready to calendar</button><button id="selectAll">Keep all</button><button id="selectNone">Keep none</button></div>
 <div id="cards"></div>
 <div class="split">
@@ -102,10 +108,13 @@
 <label>Max segments<input name="segments" type="number" min="1" max="48" value="1"></label>
 <label>Format<select name="format"><option value="vertical">Shorts</option><option value="horizontal">Main video</option></select></label>
 <label>Template<select name="template" id="scriptTemplate"></select></label>
+<label>Video layout<select id="scriptLayout" name="layout"></select></label>
+<label>Clip selection<select id="scriptProvider" name="provider"></select></label>
 <label>Clip count<input name="count" type="number" value="3" min="1" max="12"></label>
 <label>Minimum score<input name="minimum" type="number" min="0" max="99" value="40"></label>
 </div>
-<button id="workflowPreview" type="button">Preview this workflow’s template</button>
+<p>AI selection sends transcript excerpts to the chosen provider. For a link, Studio transcribes missing speech automatically. For an open project, it ranks the kept clips.</p>
+<button id="workflowPreview"  type="button">Preview this workflow’s template</button>
 <h3>Publishing</h3>
 <label>Posting mode<select name="posting"><option value="files">Prepare files only</option><option value="private">Private review</option><option value="unlisted">Unlisted</option><option value="public">Public now</option><option value="scheduled">Scheduled release</option></select></label>
 <label>Title rule<input name="title" value="{title}"></label>
@@ -190,7 +199,8 @@
 <details><summary>Edit captions</summary><div id="subtitles"></div><button id="addCue">Add at playhead</button></details>
 </div>
 <div id="design" hidden>
-<label>Template<select id="template"></select></label>
+<div class="grid"><label>Template<select id="template"></select></label>
+<label>Video layout<select data-style="layout" id="editLayout"></select></label></div>
 <label>On-screen hook<input data-field="hook" maxlength="140"></label>
 <div class="row"><button id="newHook">New hook</button><span id="hookTip"></span></div>
 <label>Context<input data-field="context"  maxlength="440"></label>
