@@ -18,6 +18,7 @@ self.onmessage=async({data:{samples,offset,duration}})=>{
     })).filter(c=>c.text&&c.end>c.start)
     postMessage({cues})
   } catch(error) {
+    console.error("Speech model failed",error.message)
     postMessage({status:'Unable to transcribe. Check the model download and your available memory. Manual captions and SRT import are available.',failed:true})
   }
 }

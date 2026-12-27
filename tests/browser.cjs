@@ -90,3 +90,25 @@ test('local video and subtitle import, cancel, audio export and demo reset',asyn
   assert.equal(await page.locator('.cue').count(),4)
   assert.deepEqual(errors,[])
 })
+
+// Isolate external model availability from the normal, offline editor suite.
+if(process.env.SPEECH_FIXTURE)test('speech model generates a local, reviewable draft',async t=>{
+  const {page,base,errors}=await fixture(t)
+  page.on('console',message=>{
+    if(message.type()==='error')t.diagnostic(message.text().slice(0,300))
+  })
+  page.on('requestfailed',request=>t.diagnostic('Unavailable '+new URL(request.url()).pathname))
+  await page.goto(base)
+  await page.setInputFiles('#file',process.env.SPEECH_FIXTURE)
+  await page.waitForSelector('#demo:visible')
+  await page.click('#assist summary')
+  await page.click('#transcribe')
+  await page.waitForFunction(()=>!document.querySelector('#transcribe').disabled,null,{timeout:180000})
+  const result=await page.innerText('#aiStatus')
+  assert.match(result,/video|caption|studio|test/i)
+  assert(await page.isVisible('#applyAI'),result)
+  assert.equal(await page.locator('.cue').count(),0)
+  await page.click('#applyAI')
+  assert(await page.locator('.cue').count()>0)
+  assert.deepEqual(errors,[])
+})

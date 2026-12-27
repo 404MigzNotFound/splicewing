@@ -56,3 +56,5 @@ NODE_PATH=../splicewing-checks/node_modules CHROME_BIN="$(command -v google-chro
 ```
 
 The browser suite records a demo clip and a synthetic input with an audio track. It exercises mobile layouts, trim, caption import, cancellation and subtitle export without downloading a speech model. For a contribution, include a reproducible input or a synthetic fixture, expected timing and the tested browser. Never attach private source footage to a public issue.
+
+A [separate speech check](https://github.com/404MigzNotFound/splicewing/actions/workflows/speech.yml) generates a synthetic voice fixture in CI, loads the real model and verifies that captions stay pending until approved. It runs when the worker changes or on manual dispatch.

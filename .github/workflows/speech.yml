@@ -1,0 +1,29 @@
+name: Verify optional speech recognition
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['speech.js', '.github/workflows/speech.yml']
+permissions:
+  contents: read
+jobs:
+  speech:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Prepare a synthetic spoken video
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg espeak-ng
+          espeak-ng -v en-us -s 135 -w "$RUNNER_TEMP/sample.wav" "This video is a test of the caption editor. Welcome to the studio."
+          ffmpeg -loglevel error -f lavfi -i color=c=navy:s=320x180:r=10 -i "$RUNNER_TEMP/sample.wav" -shortest -c:v libvpx -c:a libopus "$RUNNER_TEMP/sample.webm"
+      - name: Verify browser inference and draft approval
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --ignore-scripts playwright-core@1.58.2
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" SPEECH_FIXTURE="$RUNNER_TEMP/sample.webm" CHROME_BIN="$(command -v google-chrome)" node --test --test-name-pattern="speech model" tests/browser.cjs
