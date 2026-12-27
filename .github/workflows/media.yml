@@ -1,0 +1,30 @@
+name: Verify hosted media service
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['Dockerfile', '.dockerignore', 'hosted.mjs', 'companion.mjs', 'server.mjs', 'render.yaml', '.github/workflows/media.yml']
+permissions:
+  contents: read
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build production image
+        run: docker build --pull -t splicewing-media .
+      - name: Check dependencies and CORS in an isolated container
+        run: |
+          docker run --rm splicewing-media sh -ec 'yt-dlp --version && ffmpeg -version | head -1 && ffprobe -version | head -1'
+          export STUDIO_ACCESS_TOKEN="$(openssl rand -hex 32)"
+          docker run -d --name sw --memory 512m --env STUDIO_ACCESS_TOKEN -p 127.0.0.1:10000:10000 splicewing-media
+          trap 'docker logs sw && docker rm -f sw' EXIT
+          base=http://127.0.0.1:10000
+          curl -fsS --retry 6 --retry-connrefused "$base/healthz"
+          allowed="Origin: https://404migznotfound.github.io"
+          curl -fsS -H "$allowed" -H "Authorization: Bearer $STUDIO_ACCESS_TOKEN" "$base/v1/status" | grep -q splicewing
+          test "$(curl -sS -w '%{http_code}' -o /dev/null -H "$allowed" "$base/v1/status")" = 401
+          test "$(curl -sS -w '%{http_code}' -o /dev/null -H 'Origin: https://example.org' "$base/v1/status")" = 403

@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: splicewing-media
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeployTrigger: off
+    envVars:
+      - key: STUDIO_ORIGIN
+        value: https://404migznotfound.github.io
+      - key: STUDIO_ACCESS_TOKEN
+        generateValue: true
+      - key: GROQ_API_KEY
+        sync: false

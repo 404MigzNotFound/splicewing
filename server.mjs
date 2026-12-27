@@ -40,6 +40,21 @@ export async function rank(rows,key,send=fetch,provider='GROQ'){
   return clean
 }
 
+export async function readRankingRows(req){
+  let size=0
+  const chunks=[]
+  for await(const chunk of req){
+    size+=chunk.length
+    if(size>32768)throw Object.assign(Error(),{status:413})
+    chunks.push(chunk)
+  }
+  const data=JSON.parse(Buffer.concat(chunks).toString())
+  if(!Array.isArray(data)||!data.length||data.length>16)throw Error()
+  return data.map(({id,text})=>{
+    if(!Number.isInteger(id)||id<0||id>79||typeof text!=='string'||text.length>420||!text.trim())throw Error()
+    return {id,text}
+  })
+}
 export function localEditor({key=process.env.GROQ_API_KEY,send=fetch}={}){
   const handleStudio=companion(send,key)
   let active=false
@@ -72,21 +87,7 @@ export function localEditor({key=process.env.GROQ_API_KEY,send=fetch}={}){
     const access=provider==='GROQ'?key:process.env[provider+'_API_KEY']
     if(!access)return reply(503,{error:'Set GROQ_API_KEY and restart the companion.'})
     let rows
-    try{
-      let size=0
-      const chunks=[]
-      for await(const chunk of req){
-        size+=chunk.length
-        if(size>32768)return reply(413,{error:'Excerpt limit exceeded.'})
-        chunks.push(chunk)
-      }
-      const data=JSON.parse(Buffer.concat(chunks).toString())
-      if(!Array.isArray(data)||!data.length||data.length>16)throw Error()
-      rows=data.map(({id,text})=>{
-        if(!Number.isInteger(id)||id<0||id>79||typeof text!=='string'||text.length>420||!text.trim())throw Error()
-        return {id,text}
-      })
-    }catch{return reply(400,{error:'Invalid candidate list.'})}
+    try{rows=await readRankingRows(req)}catch(err){return reply(err.status||400,{error:err.status===413?'Excerpt limit exceeded.':'Invalid candidate list.'})}
     if(active)return reply(429,{error:'A ranking request is still running.'})
     active=true
     try{return reply(200,{clips:await rank(rows,access,send,provider)})}
