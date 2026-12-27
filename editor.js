@@ -1,3 +1,6 @@
+import {setupClipping} from './workspace.js'
+import {archive} from './archive.js'
+import {cleanCaptions,mustMute} from './planner.js'
 import {clock,clamp,hundredth,crop,parse,srt,highlight} from './clips.js'
 import {landscape} from './landscape.js'
 
@@ -10,7 +13,7 @@ const formats=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/
 const mime=formats.find(s=>window.MediaRecorder?.isTypeSupported(s))
 const ext=mime?.includes('mp4')?'mp4':'webm'
 let file,url,length,start,end,time,captions=[],playing=false,raf,origin,session=0
-let recorder,outputURL,audio,source,audioOut,exporting=false,muted=false
+let outputURL,audio,source,exporting=false,muted=false
 let worker,draft,task=0,loading=false
 const minGap=()=>Math.min(.1,length)
 const format=t=>hundredth(t).toFixed(2)
@@ -53,15 +56,17 @@ function drawCaption(text){
   })
 }
 function paint(){
+  $('now').textContent=clock(time)
+  $('seek').value=time
+  auto.playhead(time)
+  const active=captions.filter(c=>c.start<=time&&time<c.end)
+  for(const line of $('list').children)line.classList.toggle('active',active.includes(line.item))
+  if(auto.planOnly)return
   const frame=file?video:scene(time)
   if(file&&video.readyState<2)return
   const rect=crop(frame.videoWidth||frame.width,frame.videoHeight||frame.height,screen.width/screen.height,Number($('focus').value)/100)
   ctx.drawImage(frame,...rect,0,0,screen.width,screen.height)
-  const active=captions.filter(c=>c.start<=time&&time<c.end)
-  drawCaption(active.map(c=>c.text).join(' '))
-  $('now').textContent=clock(time)
-  $('seek').value=time
-  for(const line of $('list').children)line.classList.toggle('active',active.includes(line.item))
+  drawCaption(cleanCaptions(active,auto.flags).map(c=>c.text).join(' '))
 }
 function frame(which){
   ;[screen.width,screen.height]=sizes[which]
@@ -91,8 +96,8 @@ function tick(now){
   if(time>=end||video.ended&&file){
     pause()
     time=end
-    paint()
     if(exporting)finish(true)
+    else paint()
     return
   }
   paint()
@@ -102,21 +107,29 @@ function tick(now){
 async function play(){
   if(playing){pause();return}
   if(time<start||time>=end-.005)seek(start)
-  const token=session
+  const token=session,run=job
   setPlaying(true)
   try{
     if(file){await audio?.resume();await video.play()}
-    if(!playing||token!==session)return
+    if(!playing||token!==session||run!==job)return
     origin=performance.now()-1000*time
     raf=requestAnimationFrame(tick)
   }catch{
-    if(token!==session)return
+    if(token!==session||run!==job)return
     pause()
     if(exporting)finish(false)
     msg('Playback failed. Try another browser-compatible MP4 or WebM.')
   }
 }
+function updateSound(){
+  const locked=mustMute({start,end},auto.flags)
+  video.muted=muted||locked
+  $('mute').disabled=!file||locked
+  $('mute').textContent=locked?'Flag muted':muted?'Unmute':'Mute'
+  $('mute').setAttribute('aria-pressed',video.muted)
+}
 function updateTrim(){
+  updateSound()
   $('start').value=format(start)
   $('end').value=format(end)
   $('left').value=start
@@ -149,6 +162,7 @@ function marks(){
   paint()
 }
 function cueList(focus){
+  auto.invalidate()
   $('list').replaceChildren()
   captions.sort((a,b)=>a.start-b.start)
   for(const c of captions){
@@ -161,10 +175,10 @@ function cueList(focus){
     const input=row.querySelector('textarea')
     a.value=format(c.start); b.value=format(c.end)
     input.value=c.text
-    input.oninput=()=>{c.text=input.value;paint()}
+    input.oninput=()=>{c.text=input.value;auto.invalidate();paint()}
     a.onchange=b.onchange=()=>{
       const l=a.valueAsNumber,r=b.valueAsNumber
-      if(l>=0&&r>l&&r<=length){c.start=l;c.end=r;marks()}
+      if(l>=0&&r>l&&r<=length){c.start=l;c.end=r;auto.invalidate();marks()}
       else{a.value=format(c.start);b.value=format(c.end);msg('Enter a start and end within the source duration.')}
     }
     jump.onclick=()=>{pause();seek(c.start)}
@@ -201,23 +215,29 @@ async function thumbnails(token){
   }catch{/* The trim controls work even without a filmstrip. */}
   finally{thumbnail.removeAttribute('src');thumbnail.load()}
 }
-function initialize(duration,rows){
+function initialize(duration,rows,options={}){
   loading=false
   document.querySelector('main').inert=false
   length=end=duration;start=time=0
   captions=rows
-  $('filename').textContent=file?file.name:'Afterglow · Demo'
+  $('filename').textContent=file?file.name:options.planOnly?'YouTube · '+options.yt:'Afterglow · Demo'
   $('total').textContent=clock(length)
-  $('demo').hidden=!file
-  $('export').disabled=!mime||!screen.captureStream
+  $('demo').hidden=!file&&!options.planOnly
+  $('export').disabled=!!options.planOnly||!mime||!screen.captureStream
   $('mute').disabled=!file
   $('transcribe').disabled=!file
   for(const id of ['left','right','seek','start','end'])$(id).max=length
   $('focus').value=50
   $('focusValue').textContent='50%'
-  updateTrim();cueList();thumbnails(session);paint()
+  cueList()
+  auto.open(options)
+  updateTrim()
+  if(auto.planOnly)$('frames').replaceChildren()
+  else thumbnails(session)
+  paint()
 }
 function resetSource(){
+  auto.cancel()
   session++
   pause();cancelTask()
   video.onloadeddata=video.onerror=null
@@ -235,8 +255,13 @@ function demo(){
   ])
   msg('Try the demo or drop a video here. Files stay on your device.')
 }
-function openVideo(next){
-  if(!next||exporting||$('render').open)return
+function openPlan(rows,options){
+  resetSource()
+  initialize(options.duration||Math.max(...rows.map(row=>row.end)),rows,options)
+  msg('Review timestamps on YouTube. Attach the matching source file for video export.')
+}
+function openVideo(next,options={}){
+  if(!next||exporting||document.querySelector('dialog[open]'))return
   if(!next.type.startsWith('video/'))return msg('Select a local video file.')
   resetSource()
   file=next
@@ -244,21 +269,31 @@ function openVideo(next){
   document.querySelector('main').inert=true
   $('export').disabled=true
   msg('Reading video…')
-  const failed=()=>{demo();msg('Could not decode this file. Try an MP4 or WebM supported by your browser.')}
-  video.onerror=failed
   const token=session
+  function failed(){
+    if(token!==session)return
+    if(exporting){stopExport();return msg('Unable to decode this part of the video.')}
+    if(options.rows){
+      openPlan(options.rows,{...options,planOnly:true})
+      $('progressText').textContent='This file is shorter than the plan or cannot be decoded. Attach a matching video.'
+      return
+    }
+    demo();msg('Could not decode this file. Try an MP4 or WebM supported by your browser.')
+  }
+  video.onerror=failed
+  const timeout=setTimeout(()=>{if(loading&&token===session)failed()},20000)
   function ready(duration){
+    clearTimeout(timeout)
     if(session!==token)return
-    if(!Number.isFinite(duration)||duration<.1||!video.videoWidth)return failed()
+    if(!Number.isFinite(duration)||duration<.1||!video.videoWidth||duration<options.duration)return failed()
     video.onloadeddata=null
     video.currentTime=0
-    initialize(duration,[])
-    msg('Use the trim handles or press I and O to mark your clip.')
+    initialize(duration,options.rows||[],options)
+    msg('Use Find clips or press I and O to mark your own selection.')
   }
   video.onloadeddata=()=>{
     if(video.duration!==Infinity)return ready(video.duration)
-    // MediaRecorder may omit a WebM duration. Seek to the buffered end
-    // once so the demuxer can discover it before enabling the trim handles.
+    // A captured WebM may omit its duration until the decoder seeks to the end.
     video.addEventListener('seeked',()=>ready(Number.isFinite(video.duration)?video.duration:video.currentTime),{once:true})
     video.currentTime=1e9
   }
@@ -269,29 +304,29 @@ function saveBlob(blob,name){
   a.href=URL.createObjectURL(blob);a.download=name;a.click()
   setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
+
+let pendingSpeech
 function cancelTask(){
   task++
   worker?.terminate()
   worker=draft=null
+  pendingSpeech?.([]);pendingSpeech=null
   $('cancelAI').hidden=$('applyAI').hidden=true
   $('aiStatus').textContent=''
   $('transcribe').disabled=!file
 }
-async function transcribe(){
-  if(!file||loading)return
-  cancelTask()
+async function speech(left,right,status){
   const token=task
-  const status=text=>$('aiStatus').textContent=text
-  if(file.size>200*1024*1024||length>600)return status('Use a file up to 200 MB and 10 minutes for transcription. You can import an SRT instead.')
-  $('cancelAI').hidden=false
-  $('transcribe').disabled=true
+  if(!file||file.size>200*1024*1024||length>600){
+    status('Use a file up to 200 MB and 10 minutes for transcription. You can import an SRT instead.')
+    return []
+  }
   status('Decoding audio…')
-  const fail=()=>{if(token===task){cancelTask();status('Transcription unavailable. Check audio support, memory and model access, or import an SRT.')}}
   try{
     const context=new OfflineAudioContext(1,1,16000)
     const raw=await context.decodeAudioData(await file.arrayBuffer())
-    if(token!==task)return
-    const from=Math.floor(start*16000),to=Math.min(raw.length,Math.ceil(end*16000))
+    if(token!==task)return []
+    const from=Math.floor(left*16000),to=Math.min(raw.length,Math.ceil(right*16000))
     if(to<=from)throw Error('No audio')
     const samples=new Float32Array(to-from)
     for(let k=0;k<raw.numberOfChannels;k++){
@@ -299,94 +334,173 @@ async function transcribe(){
       for(let i=0;i<samples.length;i++)samples[i]+=channel[from+i]/raw.numberOfChannels
     }
     worker=new Worker('./speech.js',{type:'module'})
-    worker.onerror=fail
-    worker.onmessage=({data})=>{
-      if(token!==task)return
-      if(data.failed)return fail()
-      if(data.status)return status(data.status)
-      worker.terminate();worker=null
-      draft={start,end,cues:data.cues}
-      $('applyAI').hidden=!data.cues.length
-      $('transcribe').disabled=false
-      status(data.cues.length?'Replace overlapping captions with this draft?\n'+data.cues.map(c=>clock(c.start)+' '+c.text).join('\n'):'No speech found.')
-    }
-    worker.postMessage({samples,offset:start,duration:end-start},[samples.buffer])
-  }catch{fail()}
-}
-function finish(keep){
-  if(!exporting)return
-  exporting=false;pause()
-  if(recorder&&recorder.state!=='inactive'){
-    if(!keep)recorder.onstop=null
-    recorder.stop()
+    const cues=await new Promise((resolve,reject)=>{
+      pendingSpeech=resolve
+      worker.onerror=reject
+      worker.onmessage=({data})=>{
+        if(token!==task)return
+        if(data.failed)return reject(Error('Speech failed'))
+        if(data.status)return status(data.status)
+        resolve(data.cues)
+      }
+      worker.postMessage({samples,offset:left,duration:right-left},[samples.buffer])
+    })
+    if(!cues.length&&token===task)status('No speech found.')
+    return cues
+  }catch{
+    if(token===task)status('Transcription unavailable. Check audio support, memory and model access, or import an SRT.')
+    return []
+  }finally{
+    if(token===task){worker?.terminate();worker=pendingSpeech=null}
   }
-  recorder?.stream.getTracks().forEach(track=>track.stop())
-  if(audioOut)source.disconnect(audioOut)
-  audioOut=recorder=null
-  if(!keep)$('render').close()
 }
-async function render(){
-  if(!mime||loading||exporting)return
+async function transcribe(){
+  if(!file||loading)return
+  cancelTask()
+  const token=task
+  const status=text=>$('aiStatus').textContent=text
+  $('cancelAI').hidden=false;$('transcribe').disabled=true
+  const cues=await speech(start,end,status)
+  if(token!==task)return
+  $('transcribe').disabled=false;$('cancelAI').hidden=!cues.length
+  if(!cues.length)return
+  draft={start,end,cues}
+  $('applyAI').hidden=false
+  status('Replace overlapping captions with this draft?\n'+cues.map(c=>clock(c.start)+' '+c.text).join('\n'))
+}
+
+let job,finish
+function stopExport(){
+  job?.abort()
+  finish?.(false)
+  pause()
+}
+async function recordOne(item,signal){
+  const sound=file&&!muted&&!mustMute(item,auto.flags)
+  if(sound){
+    audio??=new AudioContext()
+    await audio.resume()
+    signal.throwIfAborted()
+    if(!source){source=audio.createMediaElementSource(video);source.connect(audio.destination)}
+  }
+  start=item.start;end=item.end
+  updateTrim()
+  seek(start)
+  if(file&&video.seeking)await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>done(Error('Seek failed')),5000)
+    const ready=()=>done()
+    const cancel=()=>done(signal.reason)
+    function done(err){
+      clearTimeout(timer)
+      video.removeEventListener('seeked',ready)
+      signal.removeEventListener('abort',cancel)
+      if(err)reject(err);else resolve()
+    }
+    video.addEventListener('seeked',ready,{once:true})
+    signal.addEventListener('abort',cancel,{once:true})
+  })
+  signal.throwIfAborted()
+  if(file&&video.readyState<2)throw Error('Frame unavailable')
+  paint()
+  const stream=screen.captureStream(30)
+  let gate
+  try{
+    if(sound){
+      gate=audio.createGain()
+      const destination=audio.createMediaStreamDestination()
+      source.connect(gate);gate.connect(destination)
+      stream.addTrack(destination.stream.getAudioTracks()[0])
+      // Bound the audio even when the animation frame callback runs late.
+      gate.gain.setValueAtTime(0,audio.currentTime+(end-start))
+    }
+    const recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5500000})
+    const chunks=[]
+    return await new Promise((resolve,reject)=>{
+      let complete=false
+      finish=keep=>{
+        pause()
+        complete=keep
+        if(recorder.state!=='inactive')recorder.stop()
+        if(!keep)reject(Error('Recording interrupted'))
+      }
+      recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+      recorder.onerror=()=>reject(Error('Recording failed'))
+      recorder.onstop=()=>{
+        if(complete&&chunks.length)resolve(new Blob(chunks,{type:mime}))
+        else reject(Error('Incomplete recording'))
+      }
+      recorder.start(500)
+      paint()
+      play()
+    })
+  }finally{
+    finish=null;pause()
+    stream.getTracks().forEach(track=>track.stop())
+    if(gate){source.disconnect(gate);gate.disconnect()}
+  }
+}
+async function render(batch){
+  if(!mime||loading||exporting||auto.planOnly||auto.busy)return
+  const items=batch||auto.split(start,end)
+  if(!items.length)return msg('Nothing to export. Change the trim or review excluded sections.')
+  const zip=!!batch||items.length>1
+  const original={start,end,time}
   pause()
   exporting=true
-  const token=session
+  job=new AbortController()
+  const {signal}=job
   const dialog=$('render')
   const progress=document.querySelector('progress')
-  progress.value=0
-  $('download').hidden=true
+  const download=$('download')
+  progress.value=0;download.hidden=true
   $('cancel').textContent='Cancel'
-  $('title').textContent='Exporting '+ext.toUpperCase()
-  $('info').textContent='Keep this tab visible while the clip plays. Export runs in real time.'
+  $('info').textContent='Keep this tab visible while each clip plays. Export runs in real time.'
   dialog.showModal()
   try{
-    if(file&&!muted){
-      audio??=new AudioContext()
-      await audio.resume()
-      if(!exporting)return
-      if(!source){source=audio.createMediaElementSource(video);source.connect(audio.destination)}
+    const entries=[]
+    let output
+    for(const [i,item] of items.entries()){
+      signal.throwIfAborted()
+      const parts=auto.split(item.start,item.end)
+      if(parts.length!==1||parts[0].start!==item.start||parts[0].end!==item.end)throw Error('Invalid trim')
+      $('title').textContent=zip?'Exporting clip '+(i+1)+' of '+items.length:'Exporting '+ext.toUpperCase()
+      progress.value=0
+      output=await recordOne(item,signal)
+      signal.throwIfAborted()
+      if(zip){
+        const name='clip-'+String(i+1).padStart(2,'0')
+        entries.push({name:name+'.'+ext,blob:output})
+        const text=srt(cleanCaptions(captions,auto.flags),item.start,item.end)
+        if(text)entries.push({name:name+'.srt',blob:new Blob([text],{type:'text/plain'})})
+      }
     }
-    seek(start)
-    if(file&&video.seeking)await new Promise((resolve,reject)=>{
-      const timer=setTimeout(reject,5000)
-      video.addEventListener('seeked',()=>{clearTimeout(timer);resolve()},{once:true})
-    })
-    if(!exporting||session!==token)return
-    paint()
-    const stream=screen.captureStream(30)
-    if(file&&!muted){
-      audioOut=audio.createMediaStreamDestination()
-      source.connect(audioOut)
-      stream.addTrack(audioOut.stream.getAudioTracks()[0])
+    if(zip){
+      $('title').textContent='Packaging clips…'
+      entries.push({name:'plan.json',blob:auto.manifest(items)})
+      output=await archive(entries)
+      signal.throwIfAborted()
     }
-    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5500000})
-    const chunks=[]
-    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
-    recorder.onerror=()=>{finish(false);msg('Recording failed. Try a shorter clip or another browser.')}
-    recorder.onstop=()=>{
-      if(!chunks.length){dialog.close();msg('No video was captured. Try another browser.');return}
-      if(outputURL)URL.revokeObjectURL(outputURL)
-      outputURL=URL.createObjectURL(new Blob(chunks,{type:mime}))
-      const download=$('download')
-      download.href=outputURL
-      download.download='splicewing-'+Date.now()+'.'+ext
-      download.hidden=false
-      $('title').textContent='Clip ready'
-      $('info').textContent=screen.width+' × '+screen.height+' · '+format(end-start)+' s · '+ext.toUpperCase()
-      progress.value=1
-      $('cancel').textContent='Close'
-    }
-    recorder.start(500)
-    paint()
-    await play()
+    if(outputURL)URL.revokeObjectURL(outputURL)
+    download.href=outputURL=URL.createObjectURL(output)
+    download.download='splicewing-'+Date.now()+'.'+(zip?'zip':ext)
+    download.hidden=false
+    download.textContent=zip?'Download ZIP ↓':'Download video ↓'
+    $('title').textContent=zip?'Batch ready':'Clip ready'
+    $('info').textContent=screen.width+' × '+screen.height+' · '+(zip?items.length+' clips · ZIP':format(end-start)+' s · '+ext.toUpperCase())
+    progress.value=1
+    $('cancel').textContent='Close'
   }catch{
-    finish(false)
-    msg('Unable to record in this browser. Try desktop Chrome or Edge.')
+    dialog.close()
+    if(!signal.aborted)msg('Unable to record this selection. Try shorter clips in desktop Chrome or Edge.')
+  }finally{
+    job=null;exporting=false;pause()
+    start=original.start;end=original.end;updateTrim();seek(original.time)
   }
 }
-$('cancel').onclick=()=>{finish(false);$('render').close()}
-$('render').oncancel=()=>finish(false)
+$('cancel').onclick=()=>{if(exporting)stopExport();else $('render').close()}
+$('render').oncancel=event=>{if(exporting){event.preventDefault();stopExport()}}
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden&&exporting){finish(false);msg('Export stopped when the tab was hidden. Keep it visible to record every frame.')}
+  if(document.hidden&&exporting){stopExport();msg('Export stopped when the tab was hidden. Keep it visible to record every frame.')}
 })
 $('import').onclick=()=>$('file').click()
 $('file').onchange=e=>{openVideo(e.target.files[0]);e.target.value=''}
@@ -395,9 +509,7 @@ document.ondrop=e=>{e.preventDefault();openVideo(e.dataTransfer.files[0])}
 $('demo').onclick=demo
 $('play').onclick=()=>{if(!loading)play()}
 $('mute').onclick=()=>{
-  video.muted=muted=!muted
-  $('mute').textContent=muted?'Unmute':'Mute'
-  $('mute').setAttribute('aria-pressed',muted)
+  muted=!muted;updateSound()
 }
 video.onseeked=()=>{if(file&&!playing)paint()}
 $('back').onclick=()=>{pause();seek(time-1)}
@@ -432,11 +544,12 @@ $('subs').onchange=async e=>{
   msg(cues.length+' captions imported.')
 }
 $('srt').onclick=()=>{
-  const body=srt(captions,start,end)
+  const body=srt(cleanCaptions(captions,auto.flags),start,end)
   if(!body)return msg('No captions overlap this clip.')
   saveBlob(new Blob([body],{type:'text/plain;charset=utf-8'}),'splicewing.srt')
 }
 $('suggest').onclick=()=>{
+  if(auto.flags.length)return $('generate').click()
   const pick=highlight(captions,length)
   if(!pick)return msg('Add captions to find a highlight.')
   trim(pick.start,pick.end)
@@ -448,12 +561,18 @@ $('applyAI').onclick=()=>{
   captions=captions.filter(c=>c.end<=draft.start||c.start>=draft.end).concat(draft.cues)
   cancelTask();cueList();msg('Draft applied. Review caption text and timing before exporting.')
 }
-$('export').onclick=render
+$('export').onclick=()=>render()
 document.onkeydown=e=>{
-  if(loading||e.ctrlKey||e.altKey||e.metaKey||$('render').open||e.target.matches('input,textarea,select,button,summary,a'))return
+  if(loading||e.ctrlKey||e.altKey||e.metaKey||auto.busy||document.querySelector('dialog[open]')||e.target.matches('input,textarea,select,button,summary,a'))return
   const id={' ':'play',i:'setIn',o:'setOut',k:'play',m:'mute'}[e.key.toLowerCase()]
   if(id){e.preventDefault();$(id).click()}
 }
+const auto=setupClipping({
+  state:()=>({file,url,length,start,end,captions,muted}),
+  openVideo,openPlan,trim,pause,play,frame,saveBlob,msg,render,cancelTask,speech,
+  refresh:()=>{updateSound();paint()},
+  setCaptions:rows=>{captions=rows;cueList()}
+})
 demo()
 frame('9:16')
 if(!mime||!screen.captureStream)msg('Video recording unavailable here. Try Chrome or Edge. You can still edit and save captions.')

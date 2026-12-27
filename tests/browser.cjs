@@ -112,3 +112,171 @@ if(process.env.SPEECH_FIXTURE)test('speech model generates a local, reviewable d
   assert(await page.locator('.cue').count()>0)
   assert.deepEqual(errors,[])
 })
+
+const source={name:'source.webm',mimeType:'video/webm',buffer:sample}
+async function downloadPlan(page){
+  const saving=page.waitForEvent('download')
+  await page.click('#manifest')
+  return JSON.parse(fs.readFileSync(await (await saving).path(),'utf8'))
+}
+async function readZip(page){
+  await page.waitForSelector('#download:visible',{timeout:20000})
+  const buffer=Buffer.from(await page.evaluate(async()=>{
+    const data=await (await fetch(document.querySelector('#download').href)).arrayBuffer()
+    return Array.from(new Uint8Array(data))
+  }))
+  const contents={}
+  let pos=0
+  while(buffer.readUInt32LE(pos)===0x04034b50){
+    const size=buffer.readUInt32LE(pos+18)
+    const start=pos+30+buffer.readUInt16LE(pos+26)
+    const name=buffer.toString('utf8',pos+30,start)
+    contents[name]=buffer.subarray(start,start+size)
+    pos=start+size
+  }
+  return contents
+}
+
+test('demo produces a selectable vertical queue and refreshes after edits',async t=>{
+  const {page,base,errors}=await fixture(t)
+  await page.goto(base)
+  await page.click('[data-ratio="1:1"]')
+  await page.click('#generate')
+  assert.equal(await page.locator('.pick').count(),3)
+  assert.equal(await page.innerText('#format'),'9:16')
+  await page.locator('.pick input').first().uncheck()
+  assert.equal((await downloadPlan(page)).clips.length,2)
+  await page.locator('.pick .choice').first().click()
+  await page.locator('.pick .tools button').first().click()
+  await page.waitForFunction(()=>document.querySelector('#play').ariaLabel==='Pause')
+  await page.click('#play')
+  await page.fill('.cue:first-child textarea','A new thought')
+  assert.equal(await page.locator('.pick').count(),0)
+  await page.click('#groq')
+  assert(await page.isVisible('#groqDialog'))
+  assert(!await page.isChecked('#groq'))
+  await page.click('#groqDialog [data-close]')
+  assert.deepEqual(errors,[])
+})
+
+test('YouTube Short with timed text, link preview, matching source, muted ZIP and SRT',async t=>{
+  const {page,base,errors}=await fixture(t)
+  await page.goto(base)
+  await page.click('#youtube')
+  await page.fill('#ytUrl','https://www.youtube.com/shorts/abc123DEF45')
+  const text='WEBVTT\n\n00:00.000 --> 00:00.900\nShort caption\n\n00:01.000 --> 00:01.800\nSecret phrase'
+  await page.setInputFiles('#ytSource',{name:'short.vtt',mimeType:'text/vtt',buffer:Buffer.from(text)})
+  await page.click('#ytForm .primary')
+  await page.waitForSelector('#planPreview:visible')
+  assert(await page.isDisabled('#export'))
+  assert(await page.isDisabled('#batch'))
+  assert.match(await page.getAttribute('.pick a','href'),/watch\?v=abc123DEF45&t=0s/)
+  await page.click('#rights summary')
+  await page.fill('#flagFrom','1')
+  await page.fill('#flagTo','1.8')
+  await page.selectOption('#handling','mute')
+  await page.click('#flag')
+  await page.click('#generate')
+  const plan=await downloadPlan(page)
+  assert.equal(plan.clips.length,1)
+  assert(plan.clips[0].muted)
+  assert(!JSON.stringify(plan).includes('Secret phrase'))
+  await page.setInputFiles('#match',source)
+  await page.waitForFunction(()=>!document.querySelector('#batch').disabled)
+  assert(await page.isHidden('#planPreview'))
+  await page.click('#batch')
+  const zip=await readZip(page)
+  assert(zip['clip-01.webm'].length>500)
+  assert(!zip['clip-01.webm'].includes('A_OPUS'))
+  assert.match(zip['clip-01.srt'].toString(),/Short caption/)
+  assert(!zip['clip-01.srt'].includes('Secret phrase'))
+  assert.deepEqual(JSON.parse(zip['plan.json']),plan)
+  assert.deepEqual(errors,[])
+})
+
+test('manual export splits around exclusions, local analysis cancels and can rerun',async t=>{
+  const {page,base,errors}=await fixture(t)
+  await page.goto(base)
+  await page.setInputFiles('#file',source)
+  await page.waitForSelector('#demo:visible')
+  await page.click('#rights summary')
+  await page.fill('#flagFrom','.65')
+  await page.fill('#flagTo','1.3')
+  await page.click('#flag')
+  await page.click('#export')
+  const zip=await readZip(page)
+  const plan=JSON.parse(zip['plan.json'])
+  assert.equal(plan.clips.length,2)
+  assert.equal(plan.clips[0].end,.65)
+  assert.equal(plan.clips[1].start,1.3)
+  assert(zip['clip-01.webm'].includes('A_OPUS'))
+  assert(zip['clip-02.webm'].includes('A_OPUS'))
+  await page.click('#cancel')
+  await page.click('#flags button')
+  await page.evaluate(()=>{
+    document.querySelector('#generate').click()
+    document.querySelector('#stopScan').click()
+  })
+  assert.match(await page.innerText('#progressText'),/cancelled/)
+  await page.click('#generate')
+  await page.waitForSelector('.pick',{timeout:18000})
+  assert.deepEqual(errors,[])
+})
+
+test('capture a synthetic live canvas, stop tracks and auto-clip the recording',async t=>{
+  const {page,base,errors}=await fixture(t)
+  await page.addInitScript(()=>{
+    navigator.mediaDevices.getDisplayMedia=async()=>{
+      const canvas=document.createElement('canvas')
+      canvas.width=160;canvas.height=90
+      const ctx=canvas.getContext('2d')
+      window.shared=canvas.captureStream(15)
+      let tick=0
+      const timer=setInterval(()=>{
+        if(!shared.active)return clearInterval(timer)
+        ctx.fillStyle=++tick%2?'salmon':'olive'
+        ctx.fillRect(0,0,160,90)
+      },60)
+      return shared
+    }
+  })
+  await page.goto(base)
+  await page.click('#record')
+  await page.click('#begin')
+  await page.waitForSelector('#endCapture:visible')
+  await page.waitForFunction(()=>document.querySelector('#captureState').textContent.includes('00:01.'))
+  await page.click('#endCapture')
+  await page.waitForSelector('#original:visible',{timeout:22000})
+  await page.waitForSelector('.pick',{timeout:18000})
+  assert(await page.evaluate(()=>!shared.active))
+  assert.equal(await page.innerText('#sourceKind').then(x=>x.toLowerCase()),'stream')
+  assert.deepEqual(errors,[])
+})
+
+test('Groq opt-in calls the local companion, renders results as text and falls back on errors',async t=>{
+  const {page,errors}=await fixture(t)
+  const {localEditor}=require('../server.mjs')
+  let calls=0
+  const server=localEditor({key:'fixture',send:async(url,options)=>{
+    if(++calls>1)return new Response('',{status:429})
+    const rows=JSON.parse(JSON.parse(options.body).messages[1].content)
+    const clips=[{id:rows[0].id,title:'<img src=x> An idea',description:'Suggested text',reason:'Strong hook'}]
+    return Response.json({choices:[{message:{content:JSON.stringify({clips})}}]})
+  }})
+  await new Promise(resolve=>server.listen(4178,'127.0.0.1',resolve))
+  t.after(()=>server.close())
+  await page.goto('http://127.0.0.1:4178/')
+  await page.waitForFunction(()=>document.querySelector('#connect').textContent==='Connected')
+  assert.equal(calls,0)
+  await page.check('#groq')
+  await page.selectOption('#count','1')
+  await page.click('#generate')
+  await page.waitForSelector('.pick')
+  assert.equal(await page.locator('.pick img').count(),0)
+  assert.equal((await downloadPlan(page)).clips[0].description,'Suggested text')
+  await page.click('#generate')
+  await page.waitForFunction(()=>document.querySelector('#progressText').textContent.includes('rate limit'))
+  assert.equal(await page.locator('.pick').count(),1)
+  assert.equal(calls,2)
+  assert.deepEqual(errors,[])
+})
