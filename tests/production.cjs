@@ -190,3 +190,22 @@ test('desktop OAuth, private upload, duplicate prevention and disconnect work wi
   assert.equal((await post('ticket',clip)).status,400)
   assert.deepEqual(calls.map(c=>c[1]),['POST','POST','PUT'])
 })
+
+test('editor keeps generated metadata in sync with visible words and preserves custom text',()=>{
+  const {draftFields}=require('../story.js')
+  const data=project({duration:5,name:'Interview',cues:[{start:0,end:4,text:'Before keep remove last'}]})
+  const c=newClip(data,{start:1,end:4,title:'Before keep remove last',words:'Before keep remove last'})
+  assert.equal(c.title,'keep remove last')
+  const initial=draftFields(data,c)
+  c.hook='A custom hook'
+  c.cuts.push({start:2,end:3})
+  const next=draftFields(data,c,initial)
+  assert.equal(c.hook,'A custom hook')
+  assert.equal(c.uploadTitle,'keep last')
+  assert.equal(c.description,'keep last\n#Shorts')
+  c.description='Custom notes'
+  data.cues[0].text='Before keep remove corrected'
+  draftFields(data,c,next)
+  assert.equal(c.title,'keep corrected')
+  assert.equal(c.description,'Custom notes')
+})

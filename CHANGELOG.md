@@ -1,5 +1,13 @@
 # Splicewing releases
 
+## v0.4.0
+
+- Correct individual words, drag to cut phrases and restore cuts from the transcript. Generated text and captions follow edited timings.
+- Adjust facecam and gameplay crops separately. Try on-device face detection or place both boxes by hand.
+- Preview styles before import, jump to hype markers and add effects with shortcuts or speech timing.
+- Optionally render after import. Play finished clips on their cards, check audio and picture warnings and download a title file with each clip.
+- Add all ready videos to the calendar, filter by day and preview Manila release slots. Automatic posting has its own time settings.
+
 ## v0.3.1
 
 - Check live status before automatic imports and keep recorded videos at full length.

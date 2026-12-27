@@ -8,19 +8,27 @@ Turn a stream into captioned Shorts, a chaptered recap or a ranked countdown. Re
 
 ## Studio
 
-Choose **Try the demo** to explore editing without sharing a file. Select any of 17 templates, open its sample player, switch between the source and the styled version, and adjust starting settings before import. The sample uses the built-in sunset. The quick editor's **Studio** button transfers an open video and its current queue to the new workspace.
+Choose **Try the demo** to explore editing without sharing a file. Select any of 17 templates, open its sample player, switch between the source and the styled version, and adjust starting settings before import. Use **Starting style** to adjust captions, crop, motion and sound. The sample uses the built-in sunset. The quick editor's **Studio** button transfers an open video and its current queue to the new workspace.
 
 | Workspace | What you can do |
 | --- | --- |
 | Projects | Drop a file, add context or timecoded subtitles, choose speech and ranking options, then find up to 12 moments. Reopen or delete individual projects in this browser. |
-| Review | Drag across the source strip, click a marker to edit, swap a moment, keep individual clips, change titles or apply a template in bulk. The strip combines audio energy, frame differences and caption coverage. |
+| Review | Drag across the source strip or jump to a hype marker. Swap moments, keep individual clips, change titles or apply a template in bulk. The strip combines audio energy, frame differences and caption coverage. |
 | Clip editor | Compare original and edited previews. Click words to hear them, set boundaries, cut phrases, append extra parts or add timed text. Edit captions and upload metadata. Undo and redo are available until the editor closes. |
 | Style & hook | Adjust caption appearance and timing, facecam layout, crop, cold open, pause trimming, loop, profanity filter, effects and a music track you supply. Speech automatically lowers music volume. |
-| Exports | Record 1080 × 1920 or 1920 × 1080 clips. Export a ZIP with rebased SRTs and metadata. Build a chronological recap with chapter text or a countdown from two to five kept clips. |
+| Exports | Record 1080 × 1920 or 1920 × 1080 clips. Play finished clips on their cards. Each ZIP includes title text, metadata and timed SRTs for captioned clips. Build a chronological recap with chapter text or a countdown from two to five kept clips. |
 | Automation | Save a form or a validated JSON script. Run the current project or import an authorized link. Choose a score floor, format, template, title and description rules, upload limits and visibility. |
-| Calendar | Add finished clips or an edited file. Set details, group posts, reserve Manila release slots, filter by format and check the upload log. New drafts have private visibility. |
+| Calendar | Add finished clips or an edited file. Add all ready exports, preview each Manila release time, filter by date or format and check the upload log. New drafts have private visibility. |
 
 Local browser storage is separate for each site, browser and device. Studio uses IndexedDB for source files, projects, renders and calendar copies. Removing a project leaves its separate calendar drafts in place. A new export does not silently replace an existing draft. Remove an old draft and add the updated clip when ready. Back up important exports before clearing site data.
+
+### Editing a clip
+
+In **Transcript & cuts**, choose **Correct word** to change the text without moving its timestamp. In **Cut**, drag across words or select a word and press X. Click a struck-through word to restore the cut. Dim words are outside the edit. Use **Add part** to include a separate passage. Generated titles and descriptions follow your edits. Review custom or AI-written text separately.
+
+Use the half-second trim buttons or drag either end of the trim bar. Outside text fields, K plays or pauses, I and O set the boundaries, and the left and right arrows move by 0.1 seconds. Hold Shift for one-second steps. Z, S, F, R and P add zoom, shake, flash, replay and pop text. Delete removes the selected effect. Ctrl or Cmd + Z undoes a change. Add Shift to redo.
+
+In **Style & hook**, choose **Facecam split**. Drag the two source boxes independently and pull their lower-right corners to resize. Keyboard users can focus either box, use arrows to move it and use + or − to resize it. The height slider adjusts how much of the finished frame goes to the facecam.
 
 ## Local companion
 
@@ -43,7 +51,7 @@ Use only authorized material. YouTube, Twitch and Kick support depends on upstre
 
 - Browser Whisper downloads a model on demand and works on files up to ten minutes and 200 MB. Advanced local models download on first use and run on the CPU. Fast scanning tests louder minute-long windows at intervals across the recording. Use **Transcribe range** to fill in another section. A full scan can take considerable time.
 - Word times come from the speech engine when available. Handwritten and imported caption text uses evenly divided cue times. Pause removal follows caption gaps. The swear filter uses a small English and Tagalog word list. Review timing and errors before posting.
-- Face following uses the browser's FaceDetector where supported. Center crop or manual facecam placement is available otherwise. Fonts use local installations. MP4 is preferred in Studio. If the browser produces WebM, the companion converts it with FFmpeg. Keep the tab visible throughout real-time recording.
+- Face following uses the browser's FaceDetector where supported. **Find facecam** can download MediaPipe from jsDelivr and a small face model from Google. Detection runs locally. Manual positioning works offline. Fonts use local installations. MP4 is preferred in Studio. If the browser produces WebM, the companion converts it with FFmpeg. Keep the tab visible throughout real-time recording.
 - Optional AI providers use GROQ_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY in the local server environment. Set a corresponding provider model variable such as GROQ_MODEL to override a default. Restart the server and choose a provider. Only the selected transcript excerpts and their IDs go to the provider. Check charges and data policies before enabling this option.
 
 ### YouTube setup
@@ -120,4 +128,4 @@ npm install --prefix ../splicewing-checks --ignore-scripts playwright-core@1.58.
 NODE_PATH=../splicewing-checks/node_modules CHROME_BIN="$(command -v google-chrome)" node --test tests/*.cjs
 ~~~
 
-The browser suite uses synthetic footage, a simulated display picker and a mock Groq response. It exercises actual browser recording, clip planning, audio exclusion, subtitle timing, cancellation, project recovery, recaps, countdowns, draft scheduling and ZIP output. YouTube upload tests simulate the API and never publish a video. A [separate speech check](https://github.com/404MigzNotFound/splicewing/actions/workflows/speech.yml) generates synthetic speech and runs the real transcription model.
+The browser suite uses synthetic footage, a simulated display picker and simulated responses for Groq and live stream imports. It exercises actual browser recording, clip planning, audio exclusion, subtitle timing, cancellation, project recovery, recaps, countdowns, draft scheduling and ZIP output. Loopback tests simulate Google authorization, private uploads, duplicate prevention and disconnect. They never publish a video. A [separate speech check](https://github.com/404MigzNotFound/splicewing/actions/workflows/speech.yml) uses synthetic speech to test both browser and CPU transcription. It also loads the optional face detector and checks a blank frame. Check face tracking with your own footage before posting.

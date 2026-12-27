@@ -72,12 +72,26 @@ export function shortlist(p,opts,ranked=[]){
   const picks=selectClips(pool,n,ranked)
   return picks.map(clip=>({...clip,...scored(p,clip)}))
 }
+const firstLine=text=>text.split(/(?<=[.!?])\s/)[0].split(/\s+/).slice(0,10).join(' ').slice(0,85)
+export function draftFields(p,c,previous,text=spokenText(p,c)){
+  const title=firstLine(text)||(p.context||p.name+' · '+clock(c.start)).slice(0,96)
+  const description=[p.context,text.slice(0,280),p.url,'#Shorts'].filter(Boolean).join('\n')
+  const fields={title,hook:title,uploadTitle:title,description}
+  // Preserve overrides from the creator, provider or workflow.
+  if(previous)for(const key of Object.keys(fields)){
+    if(c[key]===previous[key])c[key]=fields[key]
+  }
+  return fields
+}
 export function newClip(p,item,template=p.template){
-  const title=(item.title&&item.title!=='Highlight'?item.title:p.context||p.name+' · '+clock(item.start)).slice(0,96)
-  const text=cleanCaptions(p.cues,p.flags).filter(c=>overlaps(c,item)).map(c=>c.text).join(' ')
+  const span={start:item.start,end:item.end,parts:[],cuts:[]}
+  const text=spokenText(p,span)
+  const defaults=draftFields(p,span,null,text)
+  const fromTranscript=item.words&&item.title===firstLine(item.words)
+  const title=(item.title&&item.title!=='Highlight'&&!fromTranscript?item.title:defaults.title).slice(0,96)
   const details=scored(p,{...item,words:text})
   return {id:uid(),start:item.start,end:item.end,title,hook:title,uploadTitle:title,context:p.context||'',checked:item.checked!==false,
-    description:item.description||[p.context,text.slice(0,280),p.url,'#Shorts'].filter(Boolean).join('\n'),tags:'Shorts, highlights',category:'24',
+    description:item.description||defaults.description,tags:'Shorts, highlights',category:'24',
     style:styleFor(template),effects:[],cuts:[],parts:[],muted:!!p.muted,reason:item.reason||'Manual selection',...details,
     score:item.type?item.score:details.score}
 }

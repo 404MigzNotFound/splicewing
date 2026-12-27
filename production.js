@@ -1,7 +1,7 @@
 import {clock,clamp,srt} from './clips.js'
 import {overlaps,cleanCaptions} from './planner.js'
 import {draw} from './drawing.js'
-import {hypeMarkers,spokenText,speechBeats,looks,templates,styleFor,project,newClip,optionsFor,shortlist,words,checks,assemble,subtitles,montage,durationOf,uid} from './story.js'
+import {draftFields,scored,hypeMarkers,spokenText,speechBeats,looks,templates,styleFor,project,newClip,optionsFor,shortlist,words,checks,assemble,subtitles,montage,durationOf,uid} from './story.js'
 import {api,local,get,put,list,remove,saveProject} from './vault.js'
 import {archive} from './archive.js'
 import {Player} from './playback.js'
@@ -236,6 +236,10 @@ function invalidateAll(){
   p.compilations=[]
 }
 async function commit(){await save();review()}
+function refreshIdeas(){
+  const {pool}=optionsFor(p,p.opts?.count,p.opts?.target,p.template)
+  p.ideas=pool.slice(0,40).map(item=>({...item,...scored(p,item)}))
+}
 async function flag(mode){
   const span=range()
   p.flags.push({...span,mode})
@@ -247,7 +251,7 @@ async function flag(mode){
       c.effects=c.effects.filter(e=>e.at<span.start||e.at>=span.end)
     }
   }
-  p.ideas=[]
+  refreshIdeas()
   await commit()
   note('Cleanup applied. Review affected titles and re-export. Separately saved calendar drafts stay unchanged.')
 }
@@ -256,14 +260,17 @@ $('silence').onclick=safe(()=>flag('mute'))
 $('manual').onclick=safe(()=>add(range()))
 async function add(item){
   const clip=newClip(p,item)
+  Object.assign(clip.style,p.opts?.style,{format:p.opts?.format||clip.style.format})
   p.clips.push(clip)
   await commit();await edit(p,clip)
 }
 $('moreSpeech').onclick=safe(async()=>{
   const span=range()
   const settings={...p.opts,model:$('model').value!=='off'?$('model').value:(p.opts?.model&&p.opts.model!=='off'?p.opts.model:local?'base':'browser')}
+  const before=p.clips.map(c=>draftFields(p,c))
   await busy('Transcribing selection',(s,n)=>speech(p,file,settings,s,n,span))
-  invalidateAll();await commit()
+  p.clips.forEach((c,i)=>draftFields(p,c,before[i]))
+  refreshIdeas();invalidateAll();await commit()
 })
 $('rescan').onclick=safe(async()=>{
   if(p.clips.length&&!confirm('Rebuild the queue from the current source? This replaces your existing clip edits.'))return
@@ -368,7 +375,7 @@ function review(){
   $('facts').textContent=[clock(p.duration),words(p.cues).length+' words',p.language,p.minutes?p.minutes+' min scanned':''].filter(Boolean).join('  ·  ')
   drawWave();stats();ideas()
   $('regions').replaceChildren()
-  for(const flag of p.flags)$('regions').append(line(el('p',flag.mode+' · '+clock(flag.start)+' – '+clock(flag.end)),button('Remove',async()=>{p.flags=p.flags.filter(r=>r!==flag);invalidateAll();await commit()})))
+  for(const flag of p.flags)$('regions').append(line(el('p',flag.mode+' · '+clock(flag.start)+' – '+clock(flag.end)),button('Remove',async()=>{p.flags=p.flags.filter(r=>r!==flag);refreshIdeas();invalidateAll();await commit()})))
   $('cards').replaceChildren()
   for(const [i,c] of p.clips.entries()){
     const card=el('article')
@@ -380,7 +387,12 @@ function review(){
     const actions=row(button('Edit',()=>edit(p,c),'go'),button('Swap',async()=>{
       const item=p.ideas.find(x=>!p.clips.some(other=>overlaps(x,other)))
       if(!item)throw Error('No unused moment fits. Pick a new range on the waveform.')
-      invalidate(c);p.ideas=p.ideas.filter(x=>x!==item);p.clips[i]=newClip(p,item,c.style.template);await commit()
+      invalidate(c)
+      p.ideas=p.ideas.filter(x=>x!==item)
+      const replacement=newClip(p,item,c.style.template)
+      replacement.style={...c.style,track:false}
+      p.clips[i]=replacement
+      await commit()
     }),button(ready(c)?'Re-export':'Export',()=>batch([c])),button('Remove',async()=>{
       if(!confirm('Remove this clip from the project?'))return
       invalidate(c);p.clips.splice(i,1);await commit()
@@ -403,7 +415,10 @@ function review(){
   for(const c of p.compilations||[])$('compilations').append(line(el('h3',c.title),finishedButtons(c)))
 }
 const edit=initEdit(player,async(old,c,cues,render)=>{
-  if(JSON.stringify(p.cues)!==JSON.stringify(cues))invalidateAll()
+  if(JSON.stringify(p.cues)!==JSON.stringify(cues)){
+    for(const other of p.clips)if(other!==old)draftFields({...p,cues},other,draftFields(p,other))
+    p.cues=cues;refreshIdeas();invalidateAll()
+  }
   else invalidate(old)
   delete c.output;delete c.warnings
   p.cues=cues;p.clips[p.clips.indexOf(old)]=c

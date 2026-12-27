@@ -1,5 +1,5 @@
 import {cropControls} from './framing.js'
-import {hookChoices,assemble,checks,durationOf,styleFor,templates,effects,looks,words} from './story.js'
+import {draftFields,hookChoices,assemble,checks,durationOf,styleFor,templates,effects,looks,words} from './story.js'
 import {clock,clamp} from './clips.js'
 import {overlaps} from './planner.js'
 import {get,put} from './vault.js'
@@ -19,7 +19,7 @@ export const controls=[
   ['loop','Loop ending'],['censor','Swear words',['keep','beep','mute']],['track','Use music'],['volume','Music volume',0,1]
 ]
 export function initEdit(player,save){
-  let p,c,original,at,undo,redo,mode,first,around,music,token=0
+  let p,c,original,source,defaults,at,undo,redo,mode,first,around,music,token=0
   let selectedEffect=-1,selection=null,correction=null,drag=null
   const dialog=$('edit')
   const drawSource=cropControls(player,()=>c.style,remember,refresh,()=>paint())
@@ -86,7 +86,7 @@ export function initEdit(player,save){
       chain=[{start,end:from===null?c.end:Math.min(p.duration,from+2.5),c,muted:c.muted||p.flags.some(f=>f.mode==='mute')}]
     }else if(at>c.start+.03&&at<c.end-.08){
       const i=chain.findIndex(s=>!s.freeze&&s.start<=at&&s.end>at)
-      if(i>=0){chain=chain.slice(i);chain[0]={...chain[0],start:at}}
+      if(i>=0){chain=chain.slice(i);chain[0]={...chain[0],offset:chain[0].offset+at-chain[0].start,start:at}}
     }
     $('play').textContent='Stop'
     try{await player.play(chain,{raw,onFrame:updateTime});updateTime(c.start)}
@@ -322,12 +322,13 @@ export function initEdit(player,save){
   }
   function refresh(){
     p.cues.sort((a,b)=>a.start-b.start)
+    defaults=draftFields(p,c,defaults)
     $('template').value=c.style.template
     $('heightValue').textContent=c.style.panelHeight+'%'
     $('trimStart').max=$('trimEnd').max=p.duration
     $('trimStart').value=c.start;$('trimEnd').value=c.end
     $('trimStart').oninput()
-    const titles=[c.uploadTitle,c.hook,p.cues.find(w=>overlaps(c,w))?.text].filter(v=>v&&v!==c.title)
+    const titles=[c.uploadTitle,c.hook,defaults.title].filter(v=>v&&v!==c.title)
     $('titleIdeas').replaceChildren(...[...new Set(titles)].map(v=>button(v.slice(0,70),()=>{
       remember();c.title=v.slice(0,100);refresh()
     })))
@@ -339,8 +340,9 @@ export function initEdit(player,save){
     $('undo').disabled=!undo.length;$('redo').disabled=!redo.length
     transcript();showParts();paint()
   }
-  function close(){token++;player.stop();dialog.close()}
-  dialog.oncancel=()=>player.stop()
+  function stopEditing(){token++;player.stop();player.p=source}
+  function close(){stopEditing();dialog.close()}
+  dialog.oncancel=stopEditing
   $('cancelEdit').onclick=close
   async function commit(render){
     if(!c.title.trim()||!assemble(p,c).length)throw Error('Add a title and keep at least one playable segment.')
@@ -382,6 +384,7 @@ export function initEdit(player,save){
     player.setMusic(track);$('music').value='';$('musicName').textContent=track?.name||'Speech lowers music automatically.'
     $('scrub').max=p.duration;at=c.start
     $('original').checked=false;choose('Preview');tool('text')
+    source=project;player.p=p;defaults=null
     dialog.showModal();refresh()
   }
 }

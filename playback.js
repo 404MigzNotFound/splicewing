@@ -167,7 +167,7 @@ export class Player {
         const s=seg.c.style
         const span=seg.end-seg.start
         const clipTime=seg.offset??elapsed
-        const clipLength=tracks[0].c===tracks.at(-1).c?total:tracks.reduce((v,t)=>v+(t.c===seg.c&&!t.card?t.end-t.start:0),0)
+        const clipLength=tracks[0].c===tracks.at(-1).c?total+(tracks[0].offset||0):tracks.reduce((v,t)=>v+(t.c===seg.c&&!t.card?t.end-t.start:0),0)
         const still=seg.card||seg.freeze||!this.src
         const silent=seg.muted||seg.card
         if(!seg.card)await this.seek(seg.start,signal)
