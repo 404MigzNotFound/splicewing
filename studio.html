@@ -22,6 +22,11 @@
 <p>MP4, WebM, MOV, MKV or M4V · up to 4 GB</p></div>
 <label>Video or live link<input id="link" type="url" placeholder="YouTube, Twitch or Kick"></label>
 <div class="grid"><label>Source<select id="sourceMode"><option value="auto">Detect automatically</option><option value="video">Recorded video</option><option value="live">Wait for live stream</option></select></label><label>Live seconds<input type="number" min="10" max="1800" id="liveSeconds" value="300"></label></div>
+<label class="check"><input type="checkbox" id="importRange">Import part of a recorded video</label>
+<div id="importWindow" hidden><div class="grid">
+<label>Start time in seconds<input type="number" id="rangeStart" value="0" min="0" max="604800"></label>
+<label>Duration in seconds<input type="number" id="rangeSeconds" value="90" min="10" max="3600"></label>
+</div><p>Uses a recorded link. Project time starts at zero. Use captions timed to the selected section.</p></div>
 <label class="check"><input type="checkbox" id="authorized">I have permission to import this link.</label>
 <p class="localHelp"></p>
 <label>Project name<input id="name" maxlength="140" placeholder="Use the video name"></label>

@@ -83,7 +83,8 @@ try{
   report(await page.innerText('#rankStatus'))
   assert(events.some(([p,s])=>p==='/studio/analyze'&&s===200),'Local transcription failed')
   assert.match(await page.innerText('#facts'),/\b[1-9]\d* words/)
-  assert.equal(await page.locator('#cards video[src]').count(),count)
+  await page.waitForFunction(n=>document.querySelectorAll('#cards video[src]').length===n,count,{timeout:15000})
+  let timed=0
   for(let i=0;i<count;i++){
     const card=page.locator('#cards article').nth(i)
     const download=page.waitForEvent('download')
@@ -101,8 +102,11 @@ try{
     await card.getByText('SRT',{exact:true}).click()
     const captions=await (await sub).path()
     const {readFileSync}=await import('node:fs')
-    report('Timed subtitles '+(readFileSync(captions,'utf8').match(/-->/g)||[]).length)
+    const cues=(readFileSync(captions,'utf8').match(/-->/g)||[]).length
+    timed+=cues
+    report('Timed subtitles '+cues)
   }
+  assert(timed>0,'No subtitles in the exported clips')
   assert.deepEqual(errors,[])
   assert(!events.some(([path])=>/upload|ticket|connect/.test(path)))
   if(key){

@@ -37,7 +37,7 @@ export function rules(p,c,script){
 export async function acquire(opts,signal){
   if(!sourceKind(opts.url))throw Error('Enter a supported YouTube, Twitch or Kick URL.')
   if(!opts.authorized)throw Error('Confirm your permission to import this source.')
-  const blob=await api('source',{url:opts.url,authorized:true,mode:opts.mode,seconds:opts.seconds},signal)
+  const blob=await api('source',{url:opts.url,authorized:true,mode:opts.mode,seconds:opts.seconds,rangeStart:opts.rangeStart,rangeSeconds:opts.rangeSeconds},signal)
   return new File([blob],sourceKind(opts.url)+' import.mp4',{type:blob.type})
 }
 export async function makeSource(opts,file,player,signal,note){
@@ -45,6 +45,7 @@ export async function makeSource(opts,file,player,signal,note){
   if(!file&&!opts.demo){note('Importing authorized media…');file=await acquire(opts,signal)}
   if(file?.size>4*1024**3)throw Error('Choose a video up to 4 GB.')
   const p=project({name:opts.name||file?.name||'Afterglow',duration:opts.demo?18:0,context:opts.context,template:opts.template,demo:!!opts.demo,url:opts.url})
+  if(!opts.demo&&opts.rangeSeconds)p.sourceOffset=opts.rangeStart
   note('Reading source…')
   try{await player.load(p,file)}
   catch(e){

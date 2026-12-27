@@ -31,6 +31,12 @@ async function save(req,path){
     next(size>MAX?Error('Maximum file size is 4 GB.'):null,chunk)
   }}),createWriteStream(path))
 }
+export function rangeArgs(data,live){
+  if(data.rangeSeconds==null)return []
+  const start=data.rangeStart,end=start+data.rangeSeconds
+  if(live||data.mode!=='video'||!Number.isInteger(start)||!Number.isInteger(data.rangeSeconds)||start<0||start>604800||data.rangeSeconds<10||data.rangeSeconds>3600)fail('Choose a recorded video and a 10–3600 second range.')
+  return ['--download-sections','*'+start+'-'+end,'--force-keyframes-at-cuts']
+}
 export function importError(stderr=''){
   if(/not a bot|sign.in|login required|requires authentication|age.restrict/i.test(stderr))return 'The source requires sign-in or verification. Attach the original video with its link.'
   if(/429|too many requests/i.test(stderr))return 'The source is rate limiting requests. Try later or attach your original file.'
@@ -171,6 +177,7 @@ export function companion(send=fetch,groq=process.env.GROQ_API_KEY){
         const args=[...common,'--max-filesize','4G',
           '--restrict-filenames','--merge-output-format','mp4','--remux-video','mp4','-f','bv[height<=1080][vcodec^=avc]+ba[ext=m4a]/b[height<=1080]/bv[height<=1080]+ba/best',
           '-o','source.%(ext)s','--print','after_move:filepath','--no-simulate']
+        args.push(...rangeArgs(data,live))
         if(live)args.push('--wait-for-video','30','--downloader','ffmpeg','--downloader-args','ffmpeg_o:-t '+limit(data.seconds,10,1800))
         const result=await execute('yt-dlp',[...args,'--',data.url],signal,dir)
         const name=result.split(/\r?\n/).at(-1)

@@ -43,7 +43,7 @@ const kept=()=>p.clips.filter(c=>c.checked)
 const current=()=>p
 const save=()=>saveProject(p)
 const ext=blob=>blob.type.includes('mp4')?'mp4':'webm'
-const metadata=c=>({title:c.uploadTitle,description:c.description,tags:c.tags,category:c.category,format:c.style.format,start:c.start,end:c.end,parts:c.parts,cuts:c.cuts})
+const metadata=c=>({sourceOffset:p?.sourceOffset||0,title:c.uploadTitle,description:c.description,tags:c.tags,category:c.category,format:c.style.format,start:c.start,end:c.end,parts:c.parts,cuts:c.cuts})
 const json=value=>new Blob([JSON.stringify(value,null,2)],{type:'application/json'})
 const ready=c=>!!c.output
 const showNotice=text=>{$('notice').hidden=!text;note(text)}
@@ -229,14 +229,25 @@ async function activate(){
   showNotice(p.warning||(!file&&!p.demo?'Attach a matching video to export this plan.':''))
   await navigate('review')
 }
+$('importRange').onchange=()=>{
+  const active=$('importRange').checked
+  $('importWindow').hidden=!active
+  if(active)$('sourceMode').value='video'
+  $('sourceMode').disabled=active
+}
 function opts(){
   return {name:$('name').value.trim(),url:$('link').value.trim(),context:$('context').value.trim(),authorized:$('authorized').checked,mode:$('sourceMode').value,
+    ...($('importRange').checked?{rangeStart:$('rangeStart').valueAsNumber,rangeSeconds:$('rangeSeconds').valueAsNumber}:{}),
     seconds:Number($('liveSeconds').value),target:Number($('target').value),count:Number($('amount').value),format:$('outFormat').value,
     autoRender:$('autoRender').checked,style:{...overrides,pause:clamp(+$('initialPause').value,0,12),hookSeconds:clamp(+$('initialHook').value,.1,30),...($('initialLook').value?{look:$('initialLook').value}:{}),...($('initialReveal').value?{reveal:$('initialReveal').value}:{})},
     template,model:$('model').value,language:$('language').value,scan:$('scan').value,provider:$('provider').value,subs:$('timed').files[0]}
 }
 async function create(settings,media,signal,step){
   const previous=p
+  if(settings.rangeSeconds!==undefined&&!settings.demo){
+    if(media||!settings.url)throw Error('For a partial import, use a recorded link without a local file.')
+    if(!['rangeStart','rangeSeconds'].every(id=>$(id).checkValidity()&&Number.isInteger($(id).valueAsNumber)))throw Error('Check the start time and section duration.')
+  }
   try{
     const next=await makeSource(settings,media,player,signal,step)
     await analyze(next.p,next.file,player,settings,signal,step)
@@ -420,7 +431,7 @@ function review(){
   $('projectTitle').textContent=p.name
   $('rankStatus').textContent=p.ranking||'Local or manual selection'
   $('batchLayout').value=kept()[0]?.style.layout||styleFor(p.template).layout
-  $('facts').textContent=[clock(p.duration),words(p.cues).length+' words',p.language,p.minutes?p.minutes+' min scanned':''].filter(Boolean).join('  ·  ')
+  $('facts').textContent=[clock(p.duration),words(p.cues).length+' words',p.sourceOffset?'Source +'+clock(p.sourceOffset):'',p.language,p.minutes?p.minutes+' min scanned':''].filter(Boolean).join('  ·  ')
   drawWave();stats();ideas()
   $('regions').replaceChildren()
   for(const flag of p.flags)$('regions').append(line(el('p',flag.mode+' · '+clock(flag.start)+' – '+clock(flag.end)),button('Remove',async()=>{p.flags=p.flags.filter(r=>r!==flag);refreshIdeas();invalidateAll();await commit()})))
@@ -610,6 +621,10 @@ async function boot(){
   }
   await publisher.setup()
   const id=location.hash.slice(1)
+  if(/^youtube=[a-zA-Z0-9_-]{11}$/.test(id)){
+    $('link').value='https://www.youtube.com/watch?v='+id.slice(8)
+    window.history.replaceState(null,'',location.pathname)
+  }
   if(id&&await get('projects',id))await load(id)
   else await navigate('projects')
   await publisher.resume()

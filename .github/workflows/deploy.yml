@@ -23,6 +23,7 @@ jobs:
           node-version: 24
       - name: Exercise desktop and mobile journeys
         run: |
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; fi
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --ignore-scripts playwright-core@1.58.2
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_BIN="$(command -v google-chrome)" node --test tests/*.cjs
       - name: Stage public assets

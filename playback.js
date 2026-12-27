@@ -240,7 +240,10 @@ export class Player {
         if(this.src&&meter&&peak<.0008)this.warnings.push('Check silent audio')
         if(checked&&blank/checked>.85)this.warnings.push('Check dark picture')
         const blob=new Blob(chunks,{type:recorder.mimeType.split(';')[0]})
-        if(local&&blob.type!=='video/mp4')return await api('convert',blob,signal)
+        // Chrome can emit VP9 / Opus inside an MP4 container. Only skip
+        // transcoding when the recorder identifies compatible codecs.
+        const nativeMP4=blob.type==='video/mp4'&&/avc[13]/i.test(recorder.mimeType)&&(!destination||/mp4a/i.test(recorder.mimeType))
+        if(local&&!nativeMP4)return await api('convert',blob,signal)
         return blob
       }
     }finally{
