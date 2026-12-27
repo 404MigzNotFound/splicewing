@@ -1,0 +1,245 @@
+import {assemble,checks,durationOf,styleFor,templates,effects,looks,words} from './story.js'
+import {clock,clamp} from './clips.js'
+import {overlaps} from './planner.js'
+import {get,put} from './vault.js'
+import {$,button,el,options,line,safe,field} from './controls.js'
+const controls=[
+  ['format','Format',{vertical:'1080 × 1920',horizontal:'1920 × 1080'}],
+  ['look','Caption style',looks],['reveal','Reveal',{word:'One word',phrase:'Highlight word',build:'Build phrase'}],
+  ['font','Font',['Arial','Impact','Georgia','Courier New','Anton','Barlow Condensed','Work Sans','Red Hat Mono','Montserrat','Luckiest Guy']],
+  ['position','Position',['lower','center','upper','seam']],['offset','Offset (ms)',-5000,5000],
+  ['color','Highlight','color'],['series','Series badge','text'],['headline','On-screen title'],['hold','Show title throughout'],
+  ['hookSeconds','Hook duration',.1,30],['cold','Cold open at peak'],
+  ['layout','Framing',{crop:'Center crop',face:'Follow face',blur:'Full frame · blur',white:'White editorial',split:'Facecam split'}],
+  ['manual','Override automatic crop'],['crop','Position (%)',0,100],['camX','Facecam X (%)',0,100],['camY','Facecam Y (%)',0,100],['camSize','Facecam width (%)',5,100],
+  ['motion','Motion',{0:'Off',1:'Subtle',2:'Balanced',3:'Punchy'}],['visual','Visual accents',{off:'Off',frame:'Frame bursts',rays:'Reaction rays'}],
+  ['sound','Sound accents',{off:'Off',pop:'Soft pop',hit:'Impact'}],['db','Accent level (dB)',-60,-8],
+  ['punch','Rhythmic punch-ins'],['progress','Progress bar'],['pause','Trim pauses over (s) · 0 off',0,10],
+  ['loop','Loop ending'],['censor','Swear words',['keep','beep','mute']],['track','Use music'],['volume','Music volume',0,1]
+]
+export function initEdit(player,save){
+  let p,c,original,at,undo,redo,mode,first,around,music,token=0
+  const dialog=$('edit')
+  options($('template'),Object.keys(templates))
+  for(const [key,label,kind,max] of controls){
+    const type=typeof kind==='number'?'number':typeof kind==='string'?kind:kind?'select':'checkbox'
+    const {box,input}=field(label,type,'',type==='select'?kind:null)
+    if(type==='number'){input.min=kind;input.max=max;input.step=.01}
+    input.dataset.style=key
+    $('styleControls').append(box)
+  }
+  function remember(){
+    undo.push(structuredClone({c,cues:p.cues}))
+    if(undo.length>30)undo.shift()
+    redo.length=0
+    $('undo').disabled=false;$('redo').disabled=true
+  }
+  function history(from,to){
+    if(!from.length)return
+    to.push(structuredClone({c,cues:p.cues}))
+    const item=from.pop();c=item.c;p.cues=item.cues;first=null;refresh()
+  }
+  $('undo').onclick=()=>history(undo,redo)
+  $('redo').onclick=()=>history(redo,undo)
+  function tool(name){
+    for(const node of dialog.querySelectorAll('[data-tool]')){
+      $(node.dataset.tool).hidden=name!==node.dataset.tool
+      node.setAttribute('aria-pressed',String(name===node.dataset.tool))
+    }
+  }
+  for(const node of dialog.querySelectorAll('[data-tool]'))node.onclick=()=>tool(node.dataset.tool)
+  function updateTime(time){
+    at=time;$('scrub').value=at;$('playTime').textContent=clock(at)
+    const index=p.cues.findIndex(w=>w.start<=at&&w.end>at)
+    for(const word of $('transcript').children)word.classList.toggle('on',Number(word.dataset.cue)===index&&Number(word.dataset.left)<=at&&Number(word.dataset.right)>at)
+  }
+  async function show(time=at){
+    if(!dialog.open)return
+    const epoch=++token
+    player.stop()
+    updateTime(clamp(time,0,p.duration))
+    player.resize(c.style.format)
+    await player.seek(at)
+    if(epoch!==token||!dialog.open)return
+    const chain=assemble(p,c)
+    player.paint({c},at,Math.max(0,at-c.start),durationOf(chain),$('original').checked)
+    $('quality').textContent=durationOf(chain).toFixed(1)+' s · '+(checks(p,c).join(' · ')||'Ready to export')
+  }
+  const paint=safe(()=>show())
+  const jump=safe(()=>show(Number($('scrub').value)))
+  $('scrub').oninput=jump
+  $('original').onchange=paint
+  async function play(from=null){
+    if(player.run){player.stop();return}
+    const raw=$('original').checked||from!==null
+    let chain=assemble(p,c)
+    if(raw){
+      const start=from??(at>=c.end-.05||at<c.start?c.start:at)
+      chain=[{start,end:from===null?c.end:Math.min(p.duration,from+2.5),c,muted:c.muted||p.flags.some(f=>f.mode==='mute')}]
+    }else if(at>c.start+.03&&at<c.end-.08){
+      const i=chain.findIndex(s=>!s.freeze&&s.start<=at&&s.end>at)
+      if(i>=0){chain=chain.slice(i);chain[0]={...chain[0],start:at}}
+    }
+    $('play').textContent='Stop'
+    try{await player.play(chain,{raw,onFrame:updateTime});updateTime(c.start)}
+    catch(err){if(err.name!=='AbortError')throw err}
+    finally{$('play').textContent='Play'}
+  }
+  $('play').onclick=safe(()=>play())
+  function range(start,end=at){
+    if(!(start>=0&&end-start>=.04&&end<=p.duration))throw Error('Keep both trim points inside the source.')
+    remember();c.start=start;c.end=end;c.peak=clamp(c.peak,start,end);at=start;refresh()
+  }
+  $('markIn').onclick=safe(()=>range(at,c.end))
+  $('markOut').onclick=safe(()=>range(c.start,at))
+  $('addPart').onclick=()=>{if(p.duration-at>.05){remember();c.parts.push({start:at,end:Math.min(at+5,p.duration)});refresh()}}
+  $('template').onchange=()=>{
+    remember();c.style={...styleFor($('template').value),format:c.style.format};refresh()
+  }
+  for(const input of dialog.querySelectorAll('[data-field],[data-style]')){
+    input.onchange=safe(()=>{
+      const key=input.dataset.field||input.dataset.style
+      const obj=input.dataset.style?c.style:c
+      const value=input.type==='checkbox'?input.checked:typeof obj[key]==='number'?Number(input.value):input.value
+      if(!input.checkValidity()||typeof obj[key]==='number'&&!Number.isFinite(value)){input.value=obj[key];return}
+      if(key==='start'||key==='end'){
+        const old=obj[key];input.value=old
+        return range(key==='start'?value:c.start,key==='end'?value:c.end)
+      }
+      remember()
+      obj[key]=value
+      if(['camX','camY','camSize','crop'].includes(key))obj.manual=true
+      refresh()
+    })
+  }
+  function number(value,label,fn,min=0,max=p.duration){
+    const n=el('input');n.type='number';n.min=min;n.max=max;n.step='any';n.value=Number(value.toFixed(3))
+    n.setAttribute('aria-label',label)
+    n.onchange=safe(()=>{
+      const v=n.valueAsNumber
+      n.value=value
+      if(!Number.isFinite(v)||v<min||v>max)throw Error('Check the value for '+label)
+      remember();fn(v);refresh()
+    })
+    return n
+  }
+  function addEffect(kind,when=at,text=''){
+    remember()
+    c.effects.push({kind,at:when,text:text||(kind==='Sound'?'pop':kind==='Action label'?'Watch here':'WOW'),length:kind==='Flash'?.15:.75,x:50,y:45})
+    refresh()
+  }
+  for(const kind of effects)$('fx').append(button(kind,()=>addEffect(kind)))
+  function removeItem(arr,item){return button('×',()=>{remember();arr.splice(arr.indexOf(item),1);refresh()})}
+  function showParts(){
+    $('effectList').replaceChildren()
+    for(const e of c.effects){
+      const entry=line(button(e.kind,()=>show(e.at)),number(e.at,'Effect time',v=>e.at=v),number(e.length,'Duration',v=>e.length=v,.05,10))
+      if(['Pop text','Action label','Sound'].includes(e.kind)){
+        const input=el(e.kind==='Sound'?'select':'input')
+        if(e.kind==='Sound')options(input,['pop','hit'])
+        else input.type='text'
+        input.value=e.text;input.setAttribute('aria-label','Effect text or sound')
+        input.onchange=()=>{remember();e.text=input.value;paint()}
+        entry.append(input)
+        if(e.kind!=='Sound')for(const key of ['x','y'])entry.append(number(e[key],key+' position',v=>e[key]=v,0,100))
+      }
+      entry.append(removeItem(c.effects,e));$('effectList').append(entry)
+    }
+    $('parts').replaceChildren()
+    for(const list of [c.parts,c.cuts])for(const part of list){
+      $('parts').append(line(button(list===c.cuts?'Cut':'Part',()=>show(part.start)),
+        number(part.start,'From',v=>part.start=v,0,part.end-.01),number(part.end,'To',v=>part.end=v,part.start+.01),
+        button('↑',()=>{const i=list.indexOf(part);if(i>0){remember();list.splice(i,1);list.splice(i-1,0,part);refresh()}}),
+        removeItem(list,part)))
+    }
+  }
+  const modes=['Preview','Start','End','Cut','Add part','Pop word']
+  function choose(modeName){
+    mode=modeName;first=null
+    $('wordModes').replaceChildren(...modes.map(v=>{
+      const b=button(v,()=>choose(v));b.setAttribute('aria-pressed',v===mode);return b
+    }))
+    $('wordTip').textContent=['Cut','Add part'].includes(mode)?'Choose the first and last word.':'Choose a word to '+mode.toLowerCase()+'.'
+  }
+  function wordClicked(w){
+    if(mode==='Preview')return play(w.start)
+    if(mode==='Start')return range(w.start,c.end)
+    if(mode==='End')return range(c.start,w.end)
+    if(mode==='Pop word'){at=w.start;return addEffect('Pop text',w.start,w.text)}
+    if(!first){first=w;$('wordTip').textContent='From “'+w.text+'” · choose the other endpoint.';return}
+    remember()
+    const span={start:Math.min(w.start,first.start),end:Math.max(w.end,first.end)}
+    if(mode==='Cut')c.cuts.push(span)
+    else c.parts.push(span)
+    choose(mode);refresh()
+  }
+  function transcript(){
+    const left=Math.max(0,c.start-around),right=c.end+around
+    const cues=p.cues.filter(w=>w.end>left&&w.start<right)
+    $('transcript').replaceChildren()
+    for(const word of words(cues)){
+      const b=button(word.text,()=>wordClicked(word))
+      b.dataset.left=word.start;b.dataset.right=word.end
+      b.dataset.cue=p.cues.indexOf(cues[word.index])
+      b.title=clock(word.start)
+      if(!overlaps(c,word))b.classList.add('outside')
+      if(c.cuts.some(r=>overlaps(r,word)))b.classList.add('cut')
+      $('transcript').append(b)
+    }
+    if(!cues.length)$('transcript').textContent='No transcript here. Add a caption or transcribe this range in Review.'
+    $('subtitles').replaceChildren()
+    for(const cue of cues){
+      const area=el('textarea');area.rows=2;area.value=cue.text
+      area.onchange=()=>{remember();cue.text=area.value;delete cue.words;refresh()}
+      $('subtitles').append(line(number(cue.start,'Caption start',v=>{cue.start=v;delete cue.words},0,cue.end-.01),number(cue.end,'Caption end',v=>{cue.end=v;delete cue.words},cue.start+.01),removeItem(p.cues,cue)),area)
+    }
+  }
+  $('addCue').onclick=()=>{if(p.duration-at>.02){remember();p.cues.push({text:'New caption',start:at,end:Math.min(at+2,p.duration)});refresh()}}
+  $('around').onclick=()=>{around+=30;transcript()}
+  $('music').onchange=()=>{
+    const file=$('music').files[0]
+    if(!file)return
+    music=file;player.setMusic(file);c.style.track=true;$('musicName').textContent=file.name;refresh()
+  }
+  function refresh(){
+    p.cues.sort((a,b)=>a.start-b.start)
+    $('template').value=c.style.template
+    for(const input of dialog.querySelectorAll('[data-field],[data-style]')){
+      const value=input.dataset.style?c.style[input.dataset.style]:c[input.dataset.field]
+      if(input.type==='checkbox')input.checked=value
+      else input.value=value
+    }
+    $('undo').disabled=!undo.length;$('redo').disabled=!redo.length
+    transcript();showParts();paint()
+  }
+  function close(){player.stop();dialog.close()}
+  dialog.oncancel=()=>player.stop()
+  $('cancelEdit').onclick=close
+  async function commit(render){
+    if(!c.title.trim()||!assemble(p,c).length)throw Error('Add a title and keep at least one playable segment.')
+    if(music){c.music=c.id+'-track';await put('media',music,c.music)}
+    close()
+    await save(original,c,p.cues,render)
+  }
+  $('saveEdits').onclick=safe(()=>commit(false))
+  $('saveExport').onclick=safe(()=>commit(true))
+  dialog.onkeydown=safe(e=>{
+    if(e.target.matches('input,textarea,select'))return
+    const key=e.key.toLowerCase()
+    if((e.ctrlKey||e.metaKey)&&key==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}
+    else if(!e.ctrlKey&&!e.metaKey&&['i','o','k','arrowleft','arrowright'].includes(key)){
+      e.preventDefault()
+      if(key.startsWith('arrow'))return show(at+(key==='arrowright'?.5:-.5))
+      $({i:'markIn',o:'markOut',k:'play'}[key]).click()
+    }
+  })
+  return async(project,clip)=>{
+    p={...project,cues:structuredClone(project.cues)}
+    original=clip;c=structuredClone(clip);undo=[];redo=[];music=null;around=3
+    const track=c.music?await get('media',c.music):null
+    player.setMusic(track);$('music').value='';$('musicName').textContent=track?.name||'Speech lowers music automatically.'
+    $('scrub').max=p.duration;at=c.start
+    $('original').checked=false;choose('Preview');tool('text')
+    dialog.showModal();refresh()
+  }
+}

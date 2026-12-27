@@ -1,0 +1,383 @@
+import {clock,clamp,srt} from './clips.js'
+import {overlaps,cleanCaptions} from './planner.js'
+import {templates,styleFor,project,newClip,optionsFor,shortlist,words,checks,assemble,subtitles,montage,durationOf,uid} from './story.js'
+import {api,local,get,put,list,remove,saveProject} from './vault.js'
+import {archive} from './archive.js'
+import {Player} from './playback.js'
+import {initEdit} from './cut.js'
+import {makeSource,analyze,models,speech,ai,rules,acquire} from './workflow.js'
+import {publishing} from './publishing.js'
+import {$,button,el,line,row,safe,options,note,modal,download,busy} from './controls.js'
+
+const player=new Player($('screen'))
+const names=Object.keys(templates)
+let p,file,template=names[0],providers=[],selectedFile
+const kept=()=>p.clips.filter(c=>c.checked)
+const current=()=>p
+const save=()=>saveProject(p)
+const ext=blob=>blob.type.includes('mp4')?'mp4':'webm'
+const metadata=c=>({title:c.uploadTitle,description:c.description,tags:c.tags,category:c.category,format:c.style.format,start:c.start,end:c.end,parts:c.parts,cuts:c.cuts})
+const json=value=>new Blob([JSON.stringify(value,null,2)],{type:'application/json'})
+const ready=c=>!!c.output
+const showNotice=text=>{$('notice').hidden=!text;note(text)}
+const captionText=c=>cleanCaptions(p.cues,p.flags).filter(w=>overlaps(w,c)).map(w=>w.text).join(' ')
+const safeFrame=(c)=>c.start>=0&&c.start<c.end&&c.end<=p.duration+.01
+const publisher=publishing({current,runScript,navigate,metadata})
+function gallery(){
+  const meme=$('kind').selectedIndex===1
+  const available=meme?names.slice(-2):names.slice(0,-2)
+  if(!available.includes(template))template=available[0]
+  $('gallery').replaceChildren()
+  for(const name of available){
+    const b=button('',()=>{template=name;gallery()})
+    b.setAttribute('aria-pressed',template===name)
+    b.style.setProperty('--sample',templates[name][2])
+    b.append(el('b',['Look!','One more','The story','Wait…','#1','Got it','Reveal','Watch','Facecam','Glow','Hype','Go!','Neon','really?','Uncut','Plot twist','💀'][names.indexOf(name)]),el('span',name))
+    $('gallery').append(b)
+  }
+}
+$('kind').onchange=gallery
+gallery()
+for(const id of ['batchLook','scriptTemplate'])options($(id),names)
+for(const id of ['model','scriptModel'])options($(id),models)
+options($('provider'),{local:'Local · no key'})
+for(const node of document.querySelectorAll('.localHelp')){
+  if(local)node.textContent='Local edition · link imports require yt-dlp and FFmpeg. Advanced speech needs faster-whisper.'
+  else{
+    node.textContent='Files and demo work here. Link import, long-form speech and YouTube uploads use the '
+    const a=el('a','local companion ↗')
+    a.href='https://github.com/404MigzNotFound/splicewing#local-companion';a.target='_blank';a.rel='noopener'
+    node.append(a)
+  }
+}
+async function navigate(id){
+  if(id==='review'&&!p)return
+  for(const section of document.querySelectorAll('main>section'))section.hidden=section.id!==id
+  for(const n of document.querySelectorAll('nav button'))n.classList.toggle('active',n.dataset.page===id)
+  if(id==='projects')await history()
+  if(id==='calendar')await publisher.calendar()
+  if(id==='flows')await publisher.scripts()
+  if(id==='review')review()
+  window.scrollTo(0,0)
+}
+for(const n of document.querySelectorAll('[data-page]'))n.onclick=safe(()=>{note('');return navigate(n.dataset.page)})
+async function history(){
+  const projects=(await list('projects')).sort((a,b)=>b.updated-a.updated)
+  $('history').replaceChildren()
+  if(!projects.length)$('history').append(el('p','Your saved projects will appear here.'))
+  for(const item of projects){
+    const open=button(item.name,()=>load(item.id))
+    const del=button('Delete',async()=>{
+      if(!confirm('Remove this project and its local media? Calendar drafts are stored separately.'))return
+      await remove('projects',item.id)
+      for(const id of [item.id,...item.clips.flatMap(c=>[c.music,c.output]),...(item.compilations||[]).map(c=>c.output)].filter(Boolean))await remove('media',id)
+      if(p?.id===item.id){p=file=null;$('reviewTab').disabled=true;location.hash=''}
+      await history()
+    })
+    $('history').append(line(open,el('small',item.clips.length+' clips'),del))
+  }
+}
+async function load(id){
+  const saved=await get('projects',id)
+  if(!saved)throw Error('This project is unavailable in this browser.')
+  const media=await get('media',id)
+  await player.load(saved,media)
+  p=saved;file=media
+  await activate()
+}
+async function activate(){
+  $('reviewTab').disabled=false
+  window.history.replaceState(null,'','#'+p.id)
+  $('batchLook').value=p.template
+  $('from').value=0;$('to').value=Math.min(30,p.duration)
+  showNotice(p.warning||(!file&&!p.demo?'Attach a matching video to export this plan.':''))
+  await navigate('review')
+}
+function opts(){
+  return {name:$('name').value.trim(),url:$('link').value.trim(),context:$('context').value.trim(),authorized:$('authorized').checked,mode:$('sourceMode').value,
+    seconds:Number($('liveSeconds').value),target:Number($('target').value),count:Number($('amount').value),format:$('outFormat').value,
+    template,model:$('model').value,language:$('language').value,scan:$('scan').value,provider:$('provider').value,subs:$('timed').files[0]}
+}
+async function create(settings,media,signal,step){
+  const previous=p
+  try{
+    const next=await makeSource(settings,media,player,signal,step)
+    await analyze(next.p,next.file,player,settings,signal,step)
+    signal.throwIfAborted()
+    await saveProject(next.p,next.file)
+    p=next.p;file=next.file
+    await activate()
+  }catch(err){
+    if(previous&&previous===p)await player.load(p,file)
+    throw err
+  }
+}
+$('create').onclick=safe(()=>busy('Finding clips',(s,n)=>create(opts(),selectedFile||$('media').files[0],s,n)))
+$('try').onclick=safe(()=>busy('Preparing demo',(s,n)=>create({...opts(),name:'Afterglow',url:'',context:'',subs:null,demo:true,model:'off',provider:'local',count:3,target:0},null,s,n)))
+$('media').onchange=()=>{selectedFile=null}
+$('drop').ondragover=e=>e.preventDefault()
+$('drop').ondrop=e=>{e.preventDefault();selectedFile=e.dataTransfer.files[0];if(selectedFile)$('drop').querySelector('p').textContent=selectedFile.name}
+$('attachSource').onchange=safe(async()=>{
+  const next=$('attachSource').files[0]
+  if(!next)return
+  if(file&&!confirm('Replace the source and reset existing renders?'))return
+  try{await player.load(p,next)}catch(e){await player.load(p,file);throw e}
+  file=next;p.demo=false;invalidateAll()
+  await saveProject(p,file);await activate()
+})
+function range(){
+  const start=$('from').valueAsNumber,end=$('to').valueAsNumber
+  if(!safeFrame({start,end}))throw Error('Select a valid source interval first.')
+  return {start,end}
+}
+function invalidate(c){
+  if(c.output){remove('media',c.output).catch(()=>{});delete c.output}
+}
+function invalidateAll(){
+  for(const c of p.clips)invalidate(c)
+  for(const c of p.compilations||[])invalidate(c)
+  p.compilations=[]
+}
+async function commit(){await save();review()}
+async function flag(mode){
+  const span=range()
+  p.flags.push({...span,mode})
+  invalidateAll()
+  // Regenerate text after a rights edit so stale excerpts cannot leave the project.
+  p.clips=p.clips.map(c=>newClip(p,{start:c.start,end:c.end,checked:c.checked},c.style.template))
+  p.ideas=[]
+  await commit()
+  note('Cleanup updated. Previous renders and clip edits were cleared. Review the new trims before export.')
+}
+$('exclude').onclick=safe(()=>flag('cut'))
+$('silence').onclick=safe(()=>flag('mute'))
+$('manual').onclick=safe(()=>add(range()))
+async function add(item){
+  const clip=newClip(p,item)
+  p.clips.push(clip)
+  await commit();await edit(p,clip)
+}
+$('moreSpeech').onclick=safe(async()=>{
+  const span=range()
+  const settings={...p.opts,model:$('model').value!=='off'?$('model').value:(p.opts?.model&&p.opts.model!=='off'?p.opts.model:local?'base':'browser')}
+  await busy('Transcribing selection',(s,n)=>speech(p,file,settings,s,n,span))
+  invalidateAll();await commit()
+})
+$('rescan').onclick=safe(async()=>{
+  if(p.clips.length&&!confirm('Rebuild the queue from the current source? This replaces your existing clip edits.'))return
+  const next=structuredClone(p)
+  await busy('Scanning source',(s,n)=>analyze(next,file,player,{...opts(),...p.opts,template:$('batchLook').value},s,n))
+  invalidateAll();next.compilations=[];p=next;player.p=p
+  await commit();note(p.warning||'Scan complete.')
+})
+function drawWave(){
+  const wave=$('wave'),ctx=wave.getContext('2d')
+  const bins=new Float32Array(430)
+  const index=t=>clamp(Math.floor(t/p.duration*bins.length),0,bins.length-1)
+  for(const s of p.signals)bins[index(s.at)]=Math.max(bins[index(s.at)],s.energy||s.motion||0)
+  for(const w of p.cues)for(let j=index(w.start);j<=index(w.end);j++)bins[j]=Math.max(.24,bins[j])
+  ctx.clearRect(0,0,1500,116)
+  bins.forEach((v,i)=>{
+    ctx.fillStyle=v>.74?'#cff976':v>.42?'#a9baff':'#616e88'
+    ctx.fillRect(i*1500/bins.length,48-41*v,2.5,3+82*v)
+  })
+  for(const r of [...p.flags,{start:+$('from').value,end:+$('to').value,mode:'pick'}]){
+    ctx.fillStyle=r.mode==='pick'?'#cafa6329':'#ff856568';ctx.fillRect(r.start*1500/p.duration,0,(r.end-r.start)*1500/p.duration,116)
+  }
+  $('markers').replaceChildren()
+  for(const c of p.clips){
+    const b=button('',()=>edit(p,c));b.title=c.title;b.setAttribute('aria-label','Edit '+c.title)
+    b.style.left=c.start/p.duration*100+'%';b.style.width=(c.end-c.start)/p.duration*100+'%'
+    $('markers').append(b)
+  }
+  $('waveEnd').textContent=clock(p.duration)
+}
+let drag
+const pointer=e=>clamp((e.clientX-$('wave').getBoundingClientRect().left)/$('wave').clientWidth,0,1)*p.duration
+$('wave').onpointerdown=e=>{drag=pointer(e);$('wave').setPointerCapture(e.pointerId)}
+$('wave').onpointermove=e=>{
+  if(drag===undefined)return
+  $('from').value=Math.min(drag,pointer(e)).toFixed(2);$('to').value=Math.min(p.duration,+Math.max(drag,pointer(e)).toFixed(2));drawWave()
+}
+$('wave').onpointerup=$('wave').onpointercancel=()=>{drag=undefined}
+$('from').oninput=$('to').oninput=drawWave
+function ideas(){
+  $('ideas').replaceChildren()
+  for(const idea of p.ideas){
+    if(!$('already').checked&&p.clips.some(c=>overlaps(idea,c)))continue
+    $('ideas').append(line(button(clock(idea.start),()=>{$('from').value=idea.start;$('to').value=idea.end;drawWave()}),el('span',idea.title),el('small',idea.type+' · '+idea.score),button('Add',()=>add(idea))))
+  }
+  if(!$('ideas').children.length)$('ideas').append(el('p','No unselected moments. Show clipped ones or select a range above.'))
+}
+$('already').onchange=ideas
+function downloadClip(c){
+  return get('media',c.output).then(blob=>download(blob,'splicewing-'+c.id+'.'+ext(blob)))
+}
+async function preview(c){
+  const video=el('video')
+  video.controls=true;video.playsInline=true
+  const blob=await get('media',c.output)
+  const url=video.src=URL.createObjectURL(blob)
+  modal(c.title,video,el('p',c.description))
+  $('utility').onclose=()=>{video.pause();URL.revokeObjectURL(url)}
+}
+function stats(){
+  const n=kept()
+  $('clipTotal').textContent=p.clips.length+' clips'
+  $('stats').textContent=n.length+' kept · '+n.filter(ready).length+' ready'
+  $('countdown').disabled=n.length<2||n.length>5
+  $('prepare').disabled=$('recap').disabled=!n.length
+  $('allDrafts').disabled=$('zip').disabled=!n.some(ready)
+  $('prepare').textContent=n.some(ready)?'Re-export kept':'Export kept'
+}
+function finishedButtons(c){
+  return row(button('Preview',()=>preview(c)),button('Video ↓',()=>downloadClip(c)),button('Post',()=>publisher.add([c],true)))
+}
+function review(){
+  $('projectTitle').textContent=p.name
+  $('facts').textContent=[clock(p.duration),words(p.cues).length+' words',p.language,p.minutes?p.minutes+' min scanned':''].filter(Boolean).join('  ·  ')
+  drawWave();stats();ideas()
+  $('regions').replaceChildren()
+  for(const flag of p.flags)$('regions').append(line(el('p',flag.mode+' · '+clock(flag.start)+' – '+clock(flag.end)),button('Remove',async()=>{p.flags=p.flags.filter(r=>r!==flag);invalidateAll();await commit()})))
+  $('cards').replaceChildren()
+  for(const [i,c] of p.clips.entries()){
+    const card=el('article')
+    const check=el('input');check.type='checkbox';check.checked=c.checked;check.onchange=safe(async()=>{c.checked=check.checked;stats();await save()})
+    const label=el('label','Keep','check');label.prepend(check)
+    const issues=checks(p,c)
+    const badge=el('span',c.type+' · '+c.score,'pill')
+    const stamp=el('small',clock(c.start)+' · '+Math.round(durationOf(assemble(p,c)))+' s')
+    const actions=row(button('Edit',()=>edit(p,c),'go'),button('Swap',async()=>{
+      const item=p.ideas.find(x=>!p.clips.some(other=>overlaps(x,other)))
+      if(!item)throw Error('No unused moment fits. Pick a new range on the waveform.')
+      invalidate(c);p.ideas=p.ideas.filter(x=>x!==item);p.clips[i]=newClip(p,item,c.style.template);await commit()
+    }),button(ready(c)?'Re-export':'Export',()=>batch([c])),button('Remove',async()=>{
+      if(!confirm('Remove this clip from the project?'))return
+      invalidate(c);p.clips.splice(i,1);await commit()
+    }))
+    card.append(line(badge,label),stamp,el('h3',c.title),el('p','On screen · '+c.hook),el('p','YouTube · '+c.uploadTitle),
+      el('p',c.style.template+' · '+c.reason+' · peak '+clock(c.peak)),el('small',issues.join(' · ')||'Ready'),actions)
+    if(ready(c))card.append(finishedButtons(c))
+    const files=el('details')
+    files.append(el('summary','Files'),row(button('Metadata',()=>download(json(metadata(c)),'metadata.json')),button('SRT',()=>download(new Blob([subtitle(c)]),'captions.srt'))))
+    card.append(files);$('cards').append(card)
+  }
+  $('compilations').replaceChildren()
+  for(const c of p.compilations||[])$('compilations').append(line(el('h3',c.title),finishedButtons(c)))
+}
+const edit=initEdit(player,async(old,c,cues,render)=>{
+  if(JSON.stringify(p.cues)!==JSON.stringify(cues))invalidateAll()
+  else invalidate(old)
+  delete c.output
+  p.cues=cues;p.clips[p.clips.indexOf(old)]=c
+  await commit()
+  if(render)await batch([c])
+})
+for(const id of ['selectNone','selectAll'])$(id).onclick=safe(async()=>{for(const c of p.clips)c.checked=id==='selectAll';await commit()})
+$('applyLook').onclick=safe(async()=>{
+  for(const c of kept()){
+    c.style={...styleFor($('batchLook').value),format:c.style.format}
+    invalidate(c)
+  }
+  p.template=$('batchLook').value;await commit()
+})
+$('retitle').onclick=safe(async()=>{
+  const items=kept()
+  const result=await busy('Rewriting titles',async signal=>ai(items.map(c=>({words:captionText(c)})),$('provider').value,signal))
+  for(const [i,c] of items.entries()){
+    const suggestion=result.find(v=>v.id===i)
+    const text=captionText(c).split(/[.!?]/).filter(Boolean).sort((a,b)=>b.length-a.length)[0]
+    c.title=(suggestion?.title||text?.trim()||p.context||p.name+' · '+clock(c.start)).slice(0,88)
+    c.uploadTitle=c.title;c.hook=c.title
+    if(suggestion?.description)c.description=suggestion.description
+    invalidate(c)
+  }
+  await commit()
+})
+function subtitle(c){return srt(subtitles(p,assemble(p,c)),0,Infinity)}
+async function render(c,signal,step,title,chain=assemble(p,c)){
+  signal.throwIfAborted()
+  player.setMusic(c.music?await get('media',c.music):null)
+  const blob=await player.play(chain,{record:true,format:c.style.format,signal,onFrame:(_,v,max)=>step(title+' · '+clock(v)+' / '+clock(max)+' · Keep this tab visible.',v/max)})
+  signal.throwIfAborted()
+  const key=c.id+'-video'
+  await put('media',blob,key)
+  c.output=key;c.rendered=Date.now()
+}
+async function renderBatch(items,signal,step){
+  for(const [i,c] of items.entries()){
+    await render(c,signal,step,'Clip '+(i+1)+' of '+items.length)
+    await save()
+  }
+}
+async function batch(items){
+  try{await busy('Exporting clips',(s,n)=>renderBatch(items,s,n))}
+  finally{review()}
+  if(items.length>1)await publisher.auto(items)
+}
+$('prepare').onclick=safe(()=>batch(kept()))
+$('allDrafts').onclick=safe(()=>publisher.add(kept().filter(ready)))
+$('zip').onclick=safe(()=>busy('Packaging ready clips',async(signal,step)=>{
+  const entries=[]
+  for(const [i,c] of kept().filter(ready).entries()){
+    signal.throwIfAborted()
+    const name='clip-'+String(i+1).padStart(2,'0'),blob=await get('media',c.output)
+    entries.push({name:name+'.'+ext(blob),blob},{name:name+'.json',blob:json(metadata(c))})
+    const text=subtitle(c)
+    if(text)entries.push({name:name+'.srt',blob:new Blob([text])})
+    step('Packing '+name)
+  }
+  const blob=await archive(entries)
+  signal.throwIfAborted();download(blob,'splicewing-studio.zip')
+}))
+$('recapFormat').onchange=()=>options($('recapLength'),$('recapFormat').value==='vertical'?{30:'30 s',60:'1 min',120:'2 min',180:'3 min'}:{300:'5 min',600:'10 min',900:'15 min',1200:'20 min'})
+$('recapFormat').onchange()
+for(const kind of ['recap','countdown'])$(kind).onclick=safe(async()=>{
+  const title=kind==='recap'?p.name+' · Recap':$('countTitle').value||'Top moments'
+  const {tracks,chapters}=montage(p,kept(),kind,+$('recapLength').value,title)
+  const c=newClip(p,{title,start:0,end:durationOf(tracks)})
+  c.style.format=kind==='recap'?$('recapFormat').value:'vertical'
+  c.description=chapters.map(ch=>clock(ch.at).split('.')[0]+' '+ch.title).join('\n')
+  await busy('Building '+kind,(signal,step)=>render(c,signal,step,title,tracks))
+  p.compilations??=[];p.compilations.push(c)
+  await commit()
+})
+async function runScript(script,signal,step){
+  const total=script.url&&script.mode==='live'?script.segments:1
+  let next,remaining=script.max
+  const options={...script,authorized:true,provider:'local',target:0,scan:'auto',language:'auto'}
+  const prefetch=()=>acquire(options,signal).then(file=>({file}),error=>({error}))
+  for(let i=0;i<total&&remaining>0;i++){
+    signal.throwIfAborted()
+    if(script.url){
+      step('Capturing segment '+(i+1)+' of '+total)
+      const result=await (next||prefetch())
+      if(result.error)throw result.error
+      if(i+1<total)next=prefetch()
+      await create(options,result.file,signal,step)
+    }else{
+      if(!p)throw Error('Open a project first or provide a source URL.')
+      if(!p.cues.length&&script.model!=='off')await speech(p,file,options,signal,step)
+    }
+    const items=kept().filter(c=>c.score>=script.minimum).slice(0,Math.min(script.count,remaining))
+    for(const c of items){invalidate(c);rules(p,c,script)}
+    await renderBatch(items,signal,step)
+    remaining-=items.length
+    review()
+    if(items.length&&script.posting!=='files')await publisher.submit(items,script)
+  }
+  if(remaining===script.max)throw Error('No kept moments reached the minimum score.')
+}
+async function boot(){
+  if(local){
+    const status=await api('status')
+    providers=status.providers
+    for(const name of providers)$('provider').add(new Option(name,name))
+  }
+  await publisher.setup()
+  const id=location.hash.slice(1)
+  if(id&&await get('projects',id))await load(id)
+  else await navigate('projects')
+  await publisher.resume()
+}
+safe(boot)()

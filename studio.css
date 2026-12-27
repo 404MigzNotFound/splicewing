@@ -17,7 +17,8 @@ a:hover{text-decoration:underline}
 header,footer,.strip,.transport,.times,.row,#ratios{display:flex;align-items:center;gap:10px}
 header{height:78px}
 #filename{margin-left:16px;border-left:1px solid var(--line);padding-left:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
-#import{margin-left:auto;flex:none}
+#studioLaunch{margin-left:auto;flex:none;color:var(--accent)}
+#import{flex:none}
 #export{flex:none}
 main{display:grid;grid-template-columns:minmax(0,1fr) minmax(326px,29%);gap:16px}
 .workspace,aside>section,dialog{background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden}
@@ -181,3 +182,4 @@ dialog label{margin:12px 0}
   .automation .strip{min-height:33px}
   .times input{width:68px}
 }
+@media(max-width:490px){header{flex-wrap:wrap;height:auto;padding:14px 0}h1{font-size:0}header button{padding:8px 5px;font-size:11px}}

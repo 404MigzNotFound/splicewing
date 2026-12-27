@@ -28,7 +28,7 @@ jobs:
       - name: Stage public assets
         run: |
           mkdir public
-          cp -R index.html *.css *.js *.svg public/
+          cp -R *.html *.css *.js *.svg public/
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:

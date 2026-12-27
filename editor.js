@@ -1,4 +1,4 @@
-import {setupClipping} from './workspace.js'
+import {setupClipping} from './workspace.js?v=3'
 import {archive} from './archive.js'
 import {cleanCaptions,mustMute} from './planner.js'
 import {clock,clamp,hundredth,crop,parse,srt,highlight} from './clips.js'
@@ -576,3 +576,21 @@ const auto=setupClipping({
 demo()
 frame('9:16')
 if(!mime||!screen.captureStream)msg('Video recording unavailable here. Try Chrome or Edge. You can still edit and save captions.')
+$('studioLaunch').onclick=async()=>{
+  if(loading||auto.busy||exporting)return
+  pause()
+  try{
+    const [{project,newClip},{saveProject}]=await Promise.all([import('./story.js'),import('./vault.js')])
+    const {yt,picks,flags}=auto.snapshot()
+    if(!file&&!auto.planOnly&&!picks.length&&!flags.length&&captions.length===4&&start===0&&end===length)return location.assign('./studio.html')
+    const p=project({name:$('filename').textContent,duration:length,cues:captions,flags,demo:!file&&!auto.planOnly,muted,url:yt?'https://www.youtube.com/watch?v='+yt:''})
+    p.clips=(picks.length?picks:[{start,end}]).map(item=>{
+      const c=newClip(p,item)
+      c.style.crop=Number($('focus').value)
+      c.style.format=screen.width>screen.height?'horizontal':'vertical'
+      return c
+    })
+    await saveProject(p,file)
+    location.assign('./studio.html#'+p.id)
+  }catch{msg('Unable to save the project. Check free browser storage and try again.')}
+}

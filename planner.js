@@ -33,7 +33,7 @@ export const mustMute=(segment,flags)=>flags.some(r=>r.mode==='mute'&&overlaps(r
 export const cleanCaptions=(rows,flags)=>rows.filter(row=>!flags.some(f=>overlaps(row,f)))
 
 export function candidates({duration,captions,signals=[],flags=[],count,seconds}){
-  if(!Number.isFinite(duration)||duration<=0||!Number.isInteger(count)||count<1||count>8)return []
+  if(!Number.isFinite(duration)||duration<=0||!Number.isInteger(count)||count<1||count>12)return []
   const ranges=cleanParts(0,duration,flags)
   const available=ranges.reduce((sum,r)=>sum+r.end-r.start,0)
   const target=seconds?clamp(seconds,1,180):clamp(Math.floor(available/count),3,45)
@@ -98,7 +98,7 @@ export function selectClips(pool,count,ranked=[]){
   }
   // Pick the best full batch that fits. Greedy ranking can strand a few
   // seconds at each edge and return two clips where three would fit.
-  if(!Number.isInteger(count)||count<1||count>8)return []
+  if(!Number.isInteger(count)||count<1||count>12)return []
   const sorted=pool.map((c,id)=>{
     const pref=preferences.get(id)
     return {clip:pref?.item||c,weight:(c.score||0)+(pref?.bonus||0)}

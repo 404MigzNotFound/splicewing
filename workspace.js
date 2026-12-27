@@ -276,7 +276,7 @@ export function setupClipping(api){
     if(picks.length){focusClip(picks[0]);note(planOnly?'Attach the matching source for video export.':'Review the timing against your video before export.')}
     if(options.auto)generate()
   }
-  return {open,cancel,invalidate,manifest,
+  return {open,cancel,invalidate,manifest,snapshot:()=>({yt,picks,flags}),
     get flags(){return flags},get planOnly(){return planOnly},get busy(){return !!scan},
     playhead:time=>{if(planOnly)$('watch').href=watch(yt,time)},
     split:(start,end)=>cleanParts(start,end,flags).filter(p=>p.end-p.start>=.0999)}

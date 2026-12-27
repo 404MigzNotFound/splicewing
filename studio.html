@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Splicewing Studio · Projects and publishing</title>
+<link rel="icon" href="wing.svg"><link rel="stylesheet" href="production.css">
+<script type="module" src="production.js"></script>
+</head>
+<body>
+<header><a href="./" class="brand"><img src="wing.svg" width="32" height="32" alt=""> Splicewing <span>STUDIO</span></a>
+<nav aria-label="Workspace">
+<button data-page="projects">Projects</button><button data-page="review" id="reviewTab" disabled>Review</button><button data-page="flows">Automation</button><button data-page="calendar">Calendar</button>
+</nav><a href="./" class="back">Quick editor ↗</a></header>
+<main>
+<div id="notice" role="status" hidden></div>
+<section id="projects">
+<div class="line"><div><small>LIBRARY</small><h1>Projects</h1></div><button class="go" id="try">Try the demo</button></div>
+<div class="split">
+<div class="panel">
+<h2>New project</h2>
+<div class="drop" id="drop"><label>Drop a video here or choose a file<input type="file" accept="video/*,.mkv,.mov,.m4v" id="media"></label>
+<p>MP4, WebM, MOV, MKV or M4V · up to 4 GB</p></div>
+<label>Video or live link<input id="link" type="url" placeholder="YouTube, Twitch or Kick"></label>
+<div class="grid"><label>Source<select id="sourceMode"><option value="auto">Detect automatically</option><option value="video">Recorded video</option><option value="live">Wait for live stream</option></select></label><label>Live seconds<input type="number" min="10" max="1800" id="liveSeconds" value="300"></label></div>
+<label class="check"><input type="checkbox" id="authorized">I have permission to import this link.</label>
+<p class="localHelp"></p>
+<label>Project name<input id="name" maxlength="140" placeholder="Use the video name"></label>
+<label>Source context<textarea id="context" rows="2" maxlength="440" placeholder="Who's speaking, what's happening, and why it matters"></textarea></label>
+<label>Timed captions, optional<input type="file" id="timed" accept=".vtt,.srt"></label>
+<button id="create" class="go wide">Find clips →</button>
+</div>
+<div class="stack">
+<div class="panel">
+<div class="line"><h2>Editing direction</h2><span class="pill">1080p</span></div>
+<div class="grid"><label>Kind of edit<select id="kind"><option>Standard clips</option><option>Meme edit</option></select></label>
+<label>Clip suggestions<select id="amount"><option value="0">Auto</option><option>3</option><option>5</option><option>8</option><option>10</option><option>12</option></select></label></div>
+<div id="gallery"></div>
+<div class="grid">
+<label>Length<select id="target"><option value="0">Auto</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="90">90 s</option><option value="180">3 min</option></select></label>
+<label>Format<select id="outFormat"><option value="vertical">Shorts · 9:16</option><option value="horizontal">Video · 16:9</option></select></label>
+<label>Transcription<select id="model"></select></label>
+<label>Spoken language<select id="language"><option value="auto">Auto</option><option value="en">English</option><option value="tl">Tagalog</option><option value="es">Spanish</option></select></label>
+<label>Long recordings<select id="scan"><option value="auto">Fast after 2 hours</option><option value="fast">Fast scan</option><option value="full">Full transcript</option></select></label>
+<label>Clip selection<select id="provider"></select></label></div>
+<p>Optional AI providers receive transcript excerpts. Local picks work without a key. Browser speech downloads Whisper Tiny on first use.</p>
+</div>
+<div class="panel"><h2>Project history</h2><div id="history"></div><p>Projects and finished videos are saved in this browser. Download important exports before clearing site data.</p></div>
+</div>
+</div>
+</section>
+<section id="review" hidden>
+<div class="line"><div><small id="facts">REVIEW</small><h1 id="projectTitle"></h1></div><button data-page="projects">New project</button></div>
+<div class="panel">
+<div class="line"><h2>Whole stream</h2><div class="row"><label class="file">Attach source<input id="attachSource" type="file" accept="video/*"></label><button id="moreSpeech">Transcribe range</button></div></div>
+<div id="overview"><canvas id="wave" width="1500" height="116" aria-label="Drag to select a source interval"></canvas><div id="markers"></div></div>
+<div class="line"><small id="waveStart">00:00</small><p>Drag across the waveform to pick a moment. Select a green marker to edit.</p><small id="waveEnd"></small></div>
+<div class="row"><label>From (s)<input type="number" step=".01" id="from" min="0" value="0"></label><label>To (s)<input type="number" step=".01" id="to" min="0"></label><button id="manual">＋ Add moment</button><button id="exclude">Exclude</button><button id="silence">Mute overlaps</button></div>
+<div id="regions"></div><p>Exclusions remove marked footage. Muted ranges silence every intersecting clip. These edits cannot clear copyright claims.</p>
+<details><summary>More suggested moments</summary><label class="check"><input type="checkbox" id="already">Show already clipped</label><div id="ideas"></div></details>
+</div>
+<div class="line heading"><div><h2 id="clipTotal">Clips</h2><p id="stats"></p></div>
+<div class="row"><select id="batchLook" aria-label="Template for kept clips"></select><button id="applyLook">Apply to kept</button><button id="retitle">Rewrite titles</button><button id="rescan">Rescan</button></div></div>
+<div class="row bar"><button id="prepare" class="go">Export kept</button><button id="zip">Download ZIP</button><button id="allDrafts">Add ready to calendar</button><button id="selectAll">Keep all</button><button id="selectNone">Keep none</button></div>
+<div id="cards"></div>
+<div class="split">
+<div class="panel"><h2>Stream summary</h2><p>Combine kept moments in source order, with chapter timestamps.</p>
+<div class="grid"><label>Format<select id="recapFormat"><option value="horizontal">Main video</option><option value="vertical">Shorts</option></select></label><label>Target length<select id="recapLength"></select></label></div><button id="recap">Build summary</button></div>
+<div class="panel"><h2>Top-five countdown</h2><p>Keep two to five clips to count down to the highest score.</p><label>Video title<input type="text" id="countTitle" maxlength="90" placeholder="Top moments"></label><button id="countdown">Build countdown</button></div>
+</div>
+<div id="compilations"></div>
+</section>
+<section id="flows" hidden>
+<div class="line"><div><small>PRODUCTION</small><h1>Automation</h1></div><span class="pill" id="connection">Offline</span></div>
+<div class="split">
+<div class="panel">
+<h2>Create a workflow</h2>
+<label class="check"><input type="checkbox" id="scriptMode">Edit script JSON</label>
+<textarea id="jsonScript" rows="18" hidden aria-label="Workflow JSON"></textarea>
+<form id="settings">
+<label>Workflow name<input name="name" value="Highlights" maxlength="90"></label>
+<label>Source URL, or leave blank for current project<input name="url" type="url" placeholder="YouTube, Twitch or Kick"></label>
+<label>Source context<input name="context" maxlength="440"></label>
+<div class="grid">
+<label>Mode<select name="mode"><option value="auto">Automatic</option><option value="video">Recorded</option><option value="live">Wait for live</option></select></label>
+<label>Speech model<select id="scriptModel" name="model"></select></label>
+<label>Live segment (s)<input name="seconds" type="number" value="300" min="10" max="1800"></label>
+<label>Max segments<input name="segments" type="number" min="1" max="48" value="1"></label>
+<label>Format<select name="format"><option value="vertical">Shorts</option><option value="horizontal">Main video</option></select></label>
+<label>Template<select name="template" id="scriptTemplate"></select></label>
+<label>Clip count<input name="count" type="number" value="3" min="1" max="12"></label>
+<label>Minimum score<input name="minimum" type="number" min="0" max="99" value="40"></label>
+</div>
+<h3>Publishing</h3>
+<label>Posting mode<select name="posting"><option value="files">Prepare files only</option><option value="private">Private review</option><option value="unlisted">Unlisted</option><option value="public">Public now</option><option value="scheduled">Scheduled release</option></select></label>
+<label>Title rule<input name="title" value="{title}"></label>
+<label>Description rule<textarea rows="3" name="description">{context}
+{transcript}
+{sourceTitle} {sourceUrl}
+#Shorts</textarea></label>
+<p>Use {title}, {context}, {transcript}, {sourceTitle}, {sourceUrl}, {start} and {end}.</p>
+<label>Extra tags<input name="tags" placeholder="Separate with commas"></label>
+<div class="grid"><label>Per run<input name="max" type="number" value="6" min="1" max="30"></label><label>Daily limit (Manila)<input name="daily" type="number" min="1" max="50" value="5"></label></div>
+<label class="check"><input name="kids" type="checkbox">Made for kids</label>
+<label class="check"><input name="resume" type="checkbox">Resume interrupted file preparation when Studio reopens</label>
+</form>
+<div class="row"><button id="saveFlow">Save script</button><button class="go" id="runFlow">Save & run</button></div>
+<p>Keep this tab visible when recording. Live jobs capture the next segment while processing. Waiting for processing can leave gaps.</p>
+</div>
+<div class="stack"><div class="panel"><h2>YouTube channel</h2><p class="localHelp"></p>
+<label>Desktop OAuth client JSON<input id="oauth" type="file" accept=".json"></label>
+<div class="row"><button id="connect">Connect YouTube</button><button id="disconnect" hidden>Disconnect</button><a id="consent" hidden target="_blank" rel="noopener noreferrer">Authorize on Google ↗</a></div>
+<p>Connecting only grants upload access. The local server holds credentials in memory until disconnect or restart.</p></div>
+<div class="panel"><h2>Your workflows</h2><div id="scripts"></div></div>
+<div class="panel"><h2>Activity</h2><div id="activity"></div></div></div>
+</div>
+</section>
+<section id="calendar" hidden>
+<div class="line"><div><small>MANILA · UTC+8</small><h1>Posting calendar</h1></div><button id="logButton">Upload log</button></div>
+<div class="split narrow"><div class="stack">
+<div class="panel"><h2>Add a post</h2><label>Finished clip<select id="finished"></select></label>
+<label>Or choose an edited video<input id="external" type="file" accept="video/*"></label><button id="draft">Add & edit details</button></div>
+<div class="panel"><h2>Schedule selected</h2>
+<label>First day<input id="firstDay" type="date"></label>
+<label>Daily times in Manila<input id="times" value="09:00, 18:00"></label>
+<label>Upload timing<select id="timing"><option value="draft">Save dates only</option><option value="later">Three hours before release</option><option value="now">Send all to YouTube now</option></select></label>
+<button id="schedule">Schedule posts</button><p>For later uploads, leave Studio running and YouTube connected. Scheduled videos are submitted privately with a release time.</p></div>
+<div class="panel"><h2>Auto-post</h2>
+<label class="check"><input id="automatic" type="checkbox">Auto-post new batch exports</label>
+<div class="grid"><label>Public now<input id="immediate" type="number" min="0" max="4" value="0"></label><label>Schedule more<input id="later" type="number" min="0" max="15" value="3"></label></div>
+<label>Title<select id="titleMode"><option value="title">Upload title</option><option value="hook">Hook + hashtags</option></select></label>
+<label class="check"><input id="skip" type="checkbox" checked>Skip flagged or incomplete clips</label>
+<label class="check"><input id="audience" type="checkbox">Made for kids</label>
+<label>Daily limit<input id="daily" type="number" min="1" max="50" value="5"></label>
+<button id="saveAuto">Save preferences</button></div>
+</div>
+<div>
+<div class="row bar"><label class="check"><input id="allPosts" type="checkbox">Select all</label><select id="filterPosts" aria-label="Show posts"><option value="">All</option><option value="vertical">Shorts</option><option value="horizontal">Main videos</option></select><button id="sendPosts" class="go">Upload selected</button></div>
+<div id="posts"></div>
+</div></div>
+</section>
+</main>
+<dialog id="edit">
+<div class="line"><h2>Clip editor</h2><div class="row"><button id="undo">Undo</button><button id="redo">Redo</button><button id="cancelEdit">Cancel</button></div></div>
+<div class="editorGrid">
+<div class="screen">
+<div id="stage"><canvas width="1080" height="1920" id="screen"></canvas></div>
+<div class="row"><button id="play">Play</button><label class="check"><input type="checkbox" id="original">Original</label><output id="playTime"></output></div>
+<input id="scrub" type="range" min="0" step=".01" aria-label="Source time">
+<div id="fx"></div><div id="effectList"></div>
+</div>
+<div class="tools">
+<label>Clip title<input id="clipName" data-field="title" maxlength="100"></label>
+<div class="grid"><label>Start (s)<input data-field="start" type="number" step=".01"></label><label>End (s)<input data-field="end" type="number" step=".01"></label></div>
+<div class="row"><button id="markIn">Set start here</button><button id="markOut">Set end here</button><button id="addPart">＋ Add part</button></div>
+<div id="parts"></div>
+<div class="tabs"><button data-tool="text">Transcript & cuts</button><button data-tool="design">Style & hook</button><button data-tool="details">Upload details</button></div>
+<div id="text">
+<div class="row" id="wordModes"></div><p id="wordTip">Click words to preview. For cuts and extra parts, click the first and last word.</p>
+<div id="transcript"></div><button id="around">Show surrounding words</button>
+<details><summary>Edit captions</summary><div id="subtitles"></div><button id="addCue">Add at playhead</button></details>
+</div>
+<div id="design" hidden>
+<label>Template<select id="template"></select></label>
+<label>On-screen hook<input data-field="hook" maxlength="140"></label>
+<label>Context<input data-field="context" maxlength="440"></label>
+<div id="styleControls" class="grid"></div>
+<label>Background music from your device<input type="file" id="music" accept="audio/*"></label><p id="musicName">Speech lowers the track volume automatically.</p>
+</div>
+<div id="details" hidden>
+<label>Upload title<input data-field="uploadTitle" maxlength="100"></label>
+<label>Description<textarea data-field="description" rows="7" maxlength="4800"></textarea></label>
+<label>Tags, comma separated<input data-field="tags" maxlength="420"></label>
+<label>Category ID<input data-field="category" maxlength="3"></label>
+</div>
+</div></div>
+<div class="line foot"><p id="quality"></p><div class="row"><button id="saveEdits">Save edits</button><button id="saveExport" class="go">Save & export</button></div></div>
+</dialog>
+<dialog id="busy"><small>STUDIO</small><h2 id="step"></h2><progress max="1"></progress><p id="running"></p><button id="abort">Cancel</button></dialog>
+<dialog id="utility"><div class="line"><h2 id="utilityTitle"></h2><button id="dismiss">Close</button></div><div id="utilityBody"></div></dialog>
+</body></html>
