@@ -43,7 +43,7 @@ const kept=()=>p.clips.filter(c=>c.checked)
 const current=()=>p
 const save=()=>saveProject(p)
 const ext=blob=>blob.type.includes('mp4')?'mp4':'webm'
-const metadata=c=>({sourceOffset:p?.sourceOffset||0,title:c.uploadTitle,description:c.description,tags:c.tags,category:c.category,format:c.style.format,start:c.start,end:c.end,parts:c.parts,cuts:c.cuts})
+const metadata=(c,project=p)=>({sourceOffset:project?.sourceOffset||0,layout:c.style.layout,title:c.uploadTitle,description:c.description,tags:c.tags,category:c.category,format:c.style.format,start:c.start,end:c.end,parts:c.parts,cuts:c.cuts})
 const json=value=>new Blob([JSON.stringify(value,null,2)],{type:'application/json'})
 const ready=c=>!!c.output
 const showNotice=text=>{$('notice').hidden=!text;note(text)}

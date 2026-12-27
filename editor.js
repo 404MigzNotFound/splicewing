@@ -1,4 +1,5 @@
 import {setupClipping} from './workspace.js?v=3'
+import {fitFrame} from './drawing.js'
 import {archive} from './archive.js'
 import {cleanCaptions,mustMute} from './planner.js'
 import {clock,clamp,hundredth,crop,parse,srt,highlight} from './clips.js'
@@ -64,8 +65,10 @@ function paint(){
   if(auto.planOnly)return
   const frame=file?video:scene(time)
   if(file&&video.readyState<2)return
-  const rect=crop(frame.videoWidth||frame.width,frame.videoHeight||frame.height,screen.width/screen.height,Number($('focus').value)/100)
-  ctx.drawImage(frame,...rect,0,0,screen.width,screen.height)
+  if($('quickLayout').value==='crop'){
+    const rect=crop(frame.videoWidth||frame.width,frame.videoHeight||frame.height,screen.width/screen.height,Number($('focus').value)/100)
+    ctx.drawImage(frame,...rect,0,0,screen.width,screen.height)
+  }else fitFrame(ctx,frame,$('quickLayout').value)
   drawCaption(cleanCaptions(active,auto.flags).map(c=>c.text).join(' '))
 }
 function frame(which){
@@ -521,6 +524,10 @@ $('reset').onclick=()=>trim(0,length)
 $('left').oninput=$('start').onchange=e=>trim(e.target.valueAsNumber,end,'left')
 $('right').oninput=$('end').onchange=e=>trim(start,e.target.valueAsNumber,'right')
 $('style').onchange=$('align').onchange=paint
+$('quickLayout').onchange=()=>{
+  $('focus').disabled=$('quickLayout').value!=='crop'
+  paint()
+}
 $('focus').oninput=e=>{$('focusValue').textContent=e.target.value+'%';paint()}
 for(const button of document.querySelectorAll('[data-ratio]'))button.onclick=()=>frame(button.dataset.ratio)
 $('add').onclick=()=>{
@@ -587,6 +594,7 @@ $('studioLaunch').onclick=async()=>{
     p.clips=(picks.length?picks:[{start,end}]).map(item=>{
       const c=newClip(p,item)
       c.style.crop=Number($('focus').value)
+      c.style.layout=$('quickLayout').value
       c.style.format=screen.width>screen.height?'horizontal':'vertical'
       return c
     })

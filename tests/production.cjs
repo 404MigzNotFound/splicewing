@@ -209,3 +209,28 @@ test('editor keeps generated metadata in sync with visible words and preserves c
   assert.equal(c.title,'keep corrected')
   assert.equal(c.description,'Custom notes')
 })
+
+test('recorded-link ranges are bounded and provider failures stay actionable',()=>{
+  const {rangeArgs,importError}=require('../companion.mjs')
+  assert.deepEqual(rangeArgs({mode:'video'},false),[])
+  const data={mode:'video',rangeStart:690,rangeSeconds:90}
+  assert.deepEqual(rangeArgs(data,false),['--download-sections','*690-780','--force-keyframes-at-cuts'])
+  for(const bad of [{rangeStart:-1},{rangeSeconds:3601},{rangeStart:'123'},{mode:'live'}])assert.throws(()=>rangeArgs({...data,...bad},false))
+  assert.throws(()=>rangeArgs(data,true))
+  assert.match(importError('Sign in to confirm you’re not a bot'),/verification/)
+  assert.match(importError('HTTP Error 429'),/rate limiting/)
+  assert(!importError('unexpected error: private-data').includes('private-data'))
+})
+
+test('saved automation restores layout and ranking with backwards compatible defaults',()=>{
+  const {validate,rules}=require('../workflow.js')
+  const script={name:'Test',mode:'video',template:'Context Hit',model:'off',format:'vertical',posting:'files',title:'{title}',segments:1,seconds:30,count:2,minimum:0,max:2,daily:4}
+  assert.equal(validate(script).layout,'template')
+  assert.equal(validate(script).provider,'local')
+  const next=validate({...script,layout:'fit',provider:'GROQ'})
+  const data=p(),clip=newClip(data,{start:0,end:3})
+  assert.equal(next.provider,'GROQ')
+  assert.equal(rules(data,clip,next).style.layout,'fit')
+  assert.throws(()=>validate({...script,layout:'missing'}))
+  assert.throws(()=>validate({...script,provider:'unknown'}))
+})

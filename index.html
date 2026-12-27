@@ -43,7 +43,7 @@
       <p id="speechNote" hidden>Downloads Whisper Tiny for local processing. Up to 10 minutes and 200 MB.</p>
       <div class="provider"><label class="check"><input type="checkbox" id="groq"> Rank with Groq</label>
         <button id="connect" class="plain">Setup</button></div>
-      <p id="providerNote" hidden>Groq receives short transcript excerpts. API charges may apply.</p>
+      <p id="providerNote" hidden>Groq receives short transcript excerpts. Missing captions are transcribed in this browser. API charges may apply.</p>
       <button class="primary" id="generate">✦ &nbsp; Find clips</button>
       <button id="stopScan" hidden>Cancel analysis</button>
       <p id="progressText" role="status">Find highlights using scene changes, audio peaks and captions.</p>
@@ -110,12 +110,13 @@
   </section>
   <aside>
     <section>
-      <div class="strip"><h2>Framing</h2><output id="format"></output></div>
+      <div class="strip"><h2>Video layout</h2><output id="format"></output></div>
       <div id="ratios" role="group" aria-label="Aspect ratio">
         <button data-ratio="9:16" aria-pressed="true"><i></i>9:16</button>
         <button data-ratio="1:1" aria-pressed="false"><i></i>1:1</button>
         <button data-ratio="16:9" aria-pressed="false"><i></i>16:9</button>
       </div>
+      <label>Framing<select id="quickLayout"><option value="crop">Center crop</option><option value="fit">Fit to frame</option><option value="blur">Blurred sides</option><option value="white">White frame</option></select></label>
       <label class="row">Position <input id="focus" type="range" min="0" max="100" value="50"><output id="focusValue">50%</output></label>
     </section>
     <section class="captions">
@@ -145,8 +146,10 @@
     <h2>Clip a YouTube video</h2>
     <p>Pair a video, Short or archived stream with its original file. With just subtitles, you can plan clips and review timestamps on YouTube.</p>
     <label>YouTube URL<input type="url" id="ytUrl" required placeholder="https://www.youtube.com/watch?v=…"></label>
+    <button id="studioLink" type="button">Import link in local Studio ↗</button>
+    <p>For direct link imports, start the local companion first. This opens Studio with the link ready for review.</p>
     <label>Source video or timed captions<input type="file" id="ytSource" required accept="video/*,.vtt,.srt"></label>
-    <p>Use your own recording or <a href="https://support.google.com/youtube/answer/56100" target="_blank" rel="noopener">download your upload in Studio ↗</a>. This editor does not extract YouTube media.</p>
+    <p>Use your own recording or <a href="https://support.google.com/youtube/answer/56100" target="_blank" rel="noopener">download your upload in Studio ↗</a>. Choose a matching file to use the quick editor.</p>
     <p id="ytError" role="alert"></p>
     <div class="row"><button type="button" data-close>Cancel</button><button class="primary">Open source</button></div>
   </form>

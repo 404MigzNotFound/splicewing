@@ -55,7 +55,7 @@ export function publishing({current,runScript,navigate,metadata}){
     if(previous)return previous
     const video=blob||await get('media',c.output)
     if(!video)throw Error('Export the clip before adding it to the calendar.')
-    const record={id:key,created:Date.now(),...metadata(c),project:project?.name||'',kids:false,privacy:'private',state:'Draft',auto:false,...custom}
+    const record={id:key,created:Date.now(),...metadata(c,project),project:project?.name||'',kids:false,privacy:'private',state:'Draft',auto:false,...custom}
     await put('media',video,'post-'+key)
     await put('posts',record)
     return record

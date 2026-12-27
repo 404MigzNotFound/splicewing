@@ -80,7 +80,7 @@ export function setupClipping(api){
       number:i+1,start,end,title:title||'Clip '+(i+1),description:description||'',reason,
       muted:muted||mustMute({start,end},flags),youtube:yt?watch(yt,start):undefined
     }))
-    const plan={editor:'Splicewing',timeUnit:'seconds',format:$('format').textContent,clips}
+    const plan={editor:'Splicewing',timeUnit:'seconds',format:$('format').textContent,layout:$('quickLayout').value,clips}
     return new Blob([JSON.stringify(plan,null,2)],{type:'application/json'})
   }
   $('manifest').onclick=()=>api.saveBlob(manifest(selected()),'splicewing-plan.json')
@@ -168,7 +168,7 @@ export function setupClipping(api){
     let warning=''
     try{
       if($('vertical').checked)api.frame('9:16')
-      if(file&&$('autoSpeech').checked&&!current().captions.length){
+      if(file&&($('autoSpeech').checked||$('groq').checked)&&!current().captions.length){
         const cues=await api.speech(0,length,note)
         signal.throwIfAborted()
         if(cues.length)api.setCaptions(cues)
@@ -194,6 +194,11 @@ export function setupClipping(api){
   $('generate').onclick=generate
 
   $('youtube').onclick=()=>{api.pause();$('ytError').textContent='';$('ytDialog').showModal()}
+  $('studioLink').onclick=()=>{
+    const id=youtubeId($('ytUrl').value)
+    if(!id){$('ytError').textContent='Enter a valid HTTPS YouTube link first.';return}
+    window.open('http://127.0.0.1:4178/studio.html#youtube='+id,'_blank','noopener,noreferrer')
+  }
   $('ytForm').onsubmit=async event=>{
     event.preventDefault()
     const id=youtubeId($('ytUrl').value)
