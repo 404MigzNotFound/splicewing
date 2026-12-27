@@ -1,5 +1,12 @@
 # Splicewing releases
 
+## v0.5.0
+
+- Pick a video layout directly in Projects, change one clip or reframe all kept clips. The quick editor now includes fit, blur and white frame alongside crop.
+- Import a short section of a long recording. Keep the original time offset in the exported metadata.
+- Transcribe missing speech before AI ranking. See which picks used the provider and when Studio fell back to local scoring.
+- Convert local MP4 exports with incompatible codecs to H.264 and AAC. Verify the downloaded video and subtitles against a real recording.
+
 ## v0.4.0
 
 - Correct individual words, drag to cut phrases and restore cuts from the transcript. Generated text and captions follow edited timings.

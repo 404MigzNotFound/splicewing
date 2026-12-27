@@ -1,13 +1,11 @@
 name: Check YouTube to Shorts
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['tests/youtube.js', '.github/workflows/youtube.yml']
 permissions:
   contents: read
 jobs:
   video:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

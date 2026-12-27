@@ -45,7 +45,8 @@ export function importError(stderr=''){
   if(/javascript|js-runtime|js challenge|no such option|requested format|no video formats/i.test(stderr))return 'Update yt-dlp with its default dependencies and use Node 24. You can also attach the original video.'
   return 'Link import failed. Check yt-dlp, FFmpeg and source access or attach the matching video.'
 }
-function execute(command,args,signal,cwd){
+const python=process.platform==='win32'?'python':'python3'
+function execute(command,args,signal,cwd,tool=command){
   return new Promise((resolve,reject)=>{
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|YOUTUBE)/i.test(k)))
     const proc=spawn(command,args,{cwd,signal,env,windowsHide:true,stdio:['ignore','pipe','pipe']})
@@ -53,8 +54,18 @@ function execute(command,args,signal,cwd){
     let bytes=0,stderr=''
     proc.stderr.on('data',chunk=>{stderr=(stderr+chunk.toString()).slice(-4096)})
     proc.stdout.on('data',chunk=>{if((bytes+=chunk.length)>48000000)proc.kill();else chunks.push(chunk)})
-    proc.on('error',()=>reject(Error('Check the local installation of '+command+'.')))
-    proc.on('close',code=>code?reject(Error(command==='yt-dlp'?importError(stderr):command+' could not finish. Check dependencies and source availability.')):resolve(Buffer.concat(chunks).toString().trim()))
+    proc.once('error',error=>{
+      // pip can install the module outside the terminal's Scripts path.
+      if(error.code==='ENOENT'&&command==='yt-dlp'&&!signal.aborted){
+        resolve(execute(python,['-m','yt_dlp',...args],signal,cwd,tool))
+      }else reject(signal.reason||Error('Check the local installation of '+tool+'.'))
+    })
+    proc.once('close',code=>{
+      if(code===0)return resolve(Buffer.concat(chunks).toString().trim())
+      if(signal.aborted)return reject(signal.reason)
+      if(tool==='yt-dlp'&&/No module named yt_dlp/i.test(stderr))return reject(Error('Install yt-dlp with python -m pip install -U "yt-dlp[default]" and restart Studio.'))
+      reject(Error(tool==='yt-dlp'?importError(stderr):tool+' could not finish. Check dependencies and source availability.'))
+    })
   })
 }
 export function uploadMetadata(data){
@@ -185,7 +196,7 @@ export function companion(send=fetch,groq=process.env.GROQ_API_KEY){
         output=join(dir,'source.mp4')
       }else if(action==='analyze'){
         const script=fileURLToPath(new URL('./transcribe.py',import.meta.url))
-        const result=await execute(process.platform==='win32'?'python':'python3',[script,input,data.model||'base',data.language||'auto',data.scan||'auto',String(limit(data.start,0,86400)),String(limit(data.end,0,86400))],signal,dir)
+        const result=await execute(python,[script,input,data.model||'base',data.language||'auto',data.scan||'auto',String(limit(data.start,0,86400)),String(limit(data.end,0,86400))],signal,dir)
         return reply(200,JSON.parse(result))
       }else{
         await execute('ffmpeg',['-nostdin','-loglevel','error','-protocol_whitelist','file,pipe','-i',input,'-map','0:v:0','-map','0:a:0?','-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',output],signal,dir)
