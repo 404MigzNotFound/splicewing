@@ -82,3 +82,13 @@ test('companion restricts local operations to the editor and validates OAuth sta
   await fetch(base+'/studio/callback?state=invalid&code=ignored')
   assert.equal((await (await post('status',{})).json()).connected,false)
 })
+
+test('sparse long-stream indexing preserves late highlights',()=>{
+  const data=project({duration:27000,name:'Long source'})
+  data.signals=Array.from({length:27000},(_,at)=>({at,energy:at===26823?1:0}))
+  const options=optionsFor(data,12,30,'Context Hit')
+  assert(options.pool.length<2200)
+  const items=shortlist(data,options)
+  assert(items.some(item=>item.start<=26823&&item.end>26823))
+  assert.equal(items.length,12)
+})

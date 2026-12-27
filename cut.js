@@ -204,6 +204,10 @@ export function initEdit(player,save){
   function refresh(){
     p.cues.sort((a,b)=>a.start-b.start)
     $('template').value=c.style.template
+    const titles=[c.uploadTitle,c.hook,p.cues.find(w=>overlaps(c,w))?.text].filter(v=>v&&v!==c.title)
+    $('titleIdeas').replaceChildren(...[...new Set(titles)].map(v=>button(v.slice(0,70),()=>{
+      remember();c.title=v.slice(0,100);refresh()
+    })))
     for(const input of dialog.querySelectorAll('[data-field],[data-style]')){
       const value=input.dataset.style?c.style[input.dataset.style]:c[input.dataset.field]
       if(input.type==='checkbox')input.checked=value

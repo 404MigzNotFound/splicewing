@@ -1,5 +1,12 @@
 # Splicewing releases
 
+## v0.3.0
+
+- Open [Splicewing Studio](https://404migznotfound.github.io/splicewing/studio.html) to save projects and review highlights on the full recording timeline.
+- Edit words, join sections, add timed effects and preview 17 templates. Export full-HD clips, recaps and countdowns.
+- Prepare reusable workflows and a posting calendar in Manila time. Drafts and file preparation work without a connected account.
+- Use the [optional local companion](https://github.com/404MigzNotFound/splicewing#local-companion) for authorized video links, long-form speech, AI ranking, MP4 conversion and YouTube OAuth uploads.
+
 ## v0.2.0
 
 - Find and preview up to eight non-overlapping clips from footage, recorded streams or timed YouTube captions.

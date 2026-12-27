@@ -3,13 +3,13 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['speech.js', 'editor.js', 'workspace.js', '.github/workflows/speech.yml']
+    paths: ['speech.js', 'editor.js', 'workspace.js', 'workflow.js', 'transcribe.py', '.github/workflows/speech.yml']
 permissions:
   contents: read
 jobs:
   speech:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
@@ -27,3 +27,21 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --ignore-scripts playwright-core@1.58.2
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" SPEECH_FIXTURE="$RUNNER_TEMP/sample.webm" CHROME_BIN="$(command -v google-chrome)" node --test --test-name-pattern="speech model" tests/browser.cjs
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Check local CPU transcription and timestamps
+        env:
+          HF_HUB_DISABLE_XET: '1'
+        run: |
+          python -m pip install --quiet faster-whisper
+          python transcribe.py "$RUNNER_TEMP/sample.webm" tiny.en en full 0 0 > "$RUNNER_TEMP/words.json"
+          python - "$RUNNER_TEMP/words.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          words = [w for cue in data['cues'] for w in cue['words']]
+          assert data['signals'] and words
+          assert all(w['end'] > w['start'] >= 0 for w in words)
+          assert any(w['text'].lower().startswith(('video', 'test', 'studio', 'caption')) for w in words)
+          PY

@@ -121,7 +121,7 @@ export async function analyze(p,file,player,opts,signal,note){
   const picks=shortlist(p,choices,ranked)
   const clips=picks.map(item=>{
     const c=newClip(p,item,opts.template)
-    c.style.format=opts.format
+    c.style={...c.style,...opts.style,format:opts.format}
     return c
   })
   p.ideas=choices.pool.slice(0,40).map(item=>({...item,...scored(p,item)}))

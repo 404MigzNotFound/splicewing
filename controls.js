@@ -56,7 +56,7 @@ export async function busy(title,fn){
     const value=await fn(task.signal,step)
     task.signal.throwIfAborted()
     return value
-  }finally{dialog.close();task=null}
+  }finally{task.abort();dialog.close();task=null}
 }
 export function modal(title,...children){
   $('utilityTitle').textContent=title

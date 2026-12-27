@@ -1,6 +1,7 @@
 import {clock,clamp,srt} from './clips.js'
 import {overlaps,cleanCaptions} from './planner.js'
-import {templates,styleFor,project,newClip,optionsFor,shortlist,words,checks,assemble,subtitles,montage,durationOf,uid} from './story.js'
+import {draw} from './drawing.js'
+import {looks,templates,styleFor,project,newClip,optionsFor,shortlist,words,checks,assemble,subtitles,montage,durationOf,uid} from './story.js'
 import {api,local,get,put,list,remove,saveProject} from './vault.js'
 import {archive} from './archive.js'
 import {Player} from './playback.js'
@@ -11,6 +12,28 @@ import {$,button,el,line,row,safe,options,note,modal,download,busy} from './cont
 
 const player=new Player($('screen'))
 const names=Object.keys(templates)
+options($('initialLook'),{'':'Template default',...Object.fromEntries(looks.map(key=>[key,key]))})
+let demoTick,paused=false,position=0,previous=0
+function samplePreview(now=performance.now()){
+  cancelAnimationFrame(demoTick)
+  if(!$('sampleView').open||$('projects').hidden)return
+  if(!paused&&previous)position=(position+Math.min(.08,(now-previous)/1000))%5
+  previous=now
+  const sample=project({name:'Afterglow',duration:5,cues:[{text:'Wait for the last light',start:0,end:2.5},{text:'The sky turns to gold',start:2.5,end:5}]})
+  const c=newClip(sample,{start:0,end:5,title:'The last light'},template)
+  c.style={...c.style,...opts().style}
+  const canvas=$('sampleCanvas')
+  const horizontal=$('outFormat').value==='horizontal'
+  if(canvas.width!==(horizontal?640:360)){
+    canvas.width=horizontal?640:360;canvas.height=horizontal?360:640
+  }
+  draw(canvas.getContext('2d'),player.scene(position*3),sample,{c},position,position,5,$('rawSample').checked)
+  $('sampleName').textContent=template
+  if(!paused)demoTick=requestAnimationFrame(samplePreview)
+}
+$('sampleView').ontoggle=()=>{position=0;samplePreview()}
+$('rawSample').onchange=()=>samplePreview()
+$('pauseSample').onclick=()=>{paused=!paused;$('pauseSample').textContent=paused?'Play':'Pause';samplePreview()}
 let p,file,template=names[0],providers=[],selectedFile
 const kept=()=>p.clips.filter(c=>c.checked)
 const current=()=>p
@@ -27,6 +50,7 @@ function gallery(){
   const meme=$('kind').selectedIndex===1
   const available=meme?names.slice(-2):names.slice(0,-2)
   if(!available.includes(template))template=available[0]
+  position=0;samplePreview()
   $('gallery').replaceChildren()
   for(const name of available){
     const b=button('',()=>{template=name;gallery()})
@@ -54,7 +78,7 @@ async function navigate(id){
   if(id==='review'&&!p)return
   for(const section of document.querySelectorAll('main>section'))section.hidden=section.id!==id
   for(const n of document.querySelectorAll('nav button'))n.classList.toggle('active',n.dataset.page===id)
-  if(id==='projects')await history()
+  if(id==='projects'){await history();samplePreview()}
   if(id==='calendar')await publisher.calendar()
   if(id==='flows')await publisher.scripts()
   if(id==='review')review()
@@ -89,6 +113,7 @@ async function activate(){
   $('reviewTab').disabled=false
   window.history.replaceState(null,'','#'+p.id)
   $('batchLook').value=p.template
+  $('writer').value=providers.includes(p.opts?.provider)?p.opts.provider:'local'
   $('from').value=0;$('to').value=Math.min(30,p.duration)
   showNotice(p.warning||(!file&&!p.demo?'Attach a matching video to export this plan.':''))
   await navigate('review')
@@ -96,6 +121,7 @@ async function activate(){
 function opts(){
   return {name:$('name').value.trim(),url:$('link').value.trim(),context:$('context').value.trim(),authorized:$('authorized').checked,mode:$('sourceMode').value,
     seconds:Number($('liveSeconds').value),target:Number($('target').value),count:Number($('amount').value),format:$('outFormat').value,
+    style:{pause:clamp(+$('initialPause').value,0,12),hookSeconds:clamp(+$('initialHook').value,.1,30),...($('initialLook').value?{look:$('initialLook').value}:{}),...($('initialReveal').value?{reveal:$('initialReveal').value}:{})},
     template,model:$('model').value,language:$('language').value,scan:$('scan').value,provider:$('provider').value,subs:$('timed').files[0]}
 }
 async function create(settings,media,signal,step){
@@ -143,11 +169,16 @@ async function flag(mode){
   const span=range()
   p.flags.push({...span,mode})
   invalidateAll()
-  // Regenerate text after a rights edit so stale excerpts cannot leave the project.
-  p.clips=p.clips.map(c=>newClip(p,{start:c.start,end:c.end,checked:c.checked},c.style.template))
+  for(const c of p.clips){
+    if([c,...c.parts].some(part=>overlaps(part,span))){
+      c.title=c.hook=c.uploadTitle='Edited highlight · '+clock(c.start)
+      c.description=captionText(c)
+      c.effects=c.effects.filter(e=>e.at<span.start||e.at>=span.end)
+    }
+  }
   p.ideas=[]
   await commit()
-  note('Cleanup updated. Previous renders and clip edits were cleared. Review the new trims before export.')
+  note('Cleanup applied. Review affected titles and re-export. Separately saved calendar drafts stay unchanged.')
 }
 $('exclude').onclick=safe(()=>flag('cut'))
 $('silence').onclick=safe(()=>flag('mute'))
@@ -283,7 +314,8 @@ $('applyLook').onclick=safe(async()=>{
 })
 $('retitle').onclick=safe(async()=>{
   const items=kept()
-  const result=await busy('Rewriting titles',async signal=>ai(items.map(c=>({words:captionText(c)})),$('provider').value,signal))
+  if($('writer').value!=='local'&&!confirm('Send selected transcript excerpts to '+$('writer').value+' for titles? API charges may apply.'))return
+  const result=await busy('Rewriting titles',async signal=>ai(items.map(c=>({words:captionText(c)})),$('writer').value,signal))
   for(const [i,c] of items.entries()){
     const suggestion=result.find(v=>v.id===i)
     const text=captionText(c).split(/[.!?]/).filter(Boolean).sort((a,b)=>b.length-a.length)[0]
@@ -353,7 +385,7 @@ async function runScript(script,signal,step){
       step('Capturing segment '+(i+1)+' of '+total)
       const result=await (next||prefetch())
       if(result.error)throw result.error
-      if(i+1<total)next=prefetch()
+      if(i+1<total&&remaining>Math.min(script.count,kept().filter(c=>c.score>=script.minimum).length))next=prefetch()
       await create(options,result.file,signal,step)
     }else{
       if(!p)throw Error('Open a project first or provide a source URL.')
@@ -364,6 +396,7 @@ async function runScript(script,signal,step){
     await renderBatch(items,signal,step)
     remaining-=items.length
     review()
+    signal.throwIfAborted()
     if(items.length&&script.posting!=='files')await publisher.submit(items,script)
   }
   if(remaining===script.max)throw Error('No kept moments reached the minimum score.')
@@ -372,7 +405,7 @@ async function boot(){
   if(local){
     const status=await api('status')
     providers=status.providers
-    for(const name of providers)$('provider').add(new Option(name,name))
+    for(const name of providers)for(const select of ['provider','writer'])$(select).add(new Option(name,name))
   }
   await publisher.setup()
   const id=location.hash.slice(1)

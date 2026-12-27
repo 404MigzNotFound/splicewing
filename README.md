@@ -1,12 +1,60 @@
 # Splicewing
 
-Turn a video or stream recording into a queue of Shorts. Find moments worth keeping, preview the crop and export the selected clips with captions and a timestamped publishing plan.
+Turn a stream into captioned Shorts, a chaptered recap or a ranked countdown. Review each edit, keep reusable workflows and plan releases in Manila time.
 
-[Open the editor](https://404migznotfound.github.io/splicewing/) · [Release notes](CHANGELOG.md) · [Portfolio](https://404migznotfound.github.io/Personal-Portfolio-Migz/)
+[Open Studio](https://404migznotfound.github.io/splicewing/studio.html) · [Quick editor](https://404migznotfound.github.io/splicewing/) · [Release notes](CHANGELOG.md) · [Portfolio](https://404migznotfound.github.io/Personal-Portfolio-Migz/)
 
 [![Browser export and unit tests](https://github.com/404MigzNotFound/splicewing/actions/workflows/deploy.yml/badge.svg)](https://github.com/404MigzNotFound/splicewing/actions/workflows/deploy.yml)
 
-## Try Auto Clip
+## Studio
+
+Choose **Try the demo** to explore editing without sharing a file. Select any of 17 templates, open its sample player, switch between the source and the styled version, and adjust starting settings before import. The sample uses the built-in sunset. The quick editor's **Studio** button transfers an open video and its current queue to the new workspace.
+
+| Workspace | What you can do |
+| --- | --- |
+| Projects | Drop a file, add context or timecoded subtitles, choose speech and ranking options, then find up to 12 moments. Reopen or delete individual projects in this browser. |
+| Review | Drag across the source strip, click a marker to edit, swap a moment, keep individual clips, change titles or apply a template in bulk. The strip combines audio energy, frame differences and caption coverage. |
+| Clip editor | Compare original and edited previews. Click words to hear them, set boundaries, cut phrases, append extra parts or add timed text. Edit captions and upload metadata. Undo and redo are available until the editor closes. |
+| Style & hook | Adjust caption appearance and timing, facecam layout, crop, cold open, pause trimming, loop, profanity filter, effects and a music track you supply. Speech automatically lowers music volume. |
+| Exports | Record 1080 × 1920 or 1920 × 1080 clips. Export a ZIP with rebased SRTs and metadata. Build a chronological recap with chapter text or a countdown from two to five kept clips. |
+| Automation | Save a form or a validated JSON script. Run the current project or import an authorized link. Choose a score floor, format, template, title and description rules, upload limits and visibility. |
+| Calendar | Add finished clips or an edited file. Set details, group posts, reserve Manila release slots, filter by format and check the upload log. New drafts have private visibility. |
+
+Local browser storage is separate for each site, browser and device. Studio uses IndexedDB for source files, projects, renders and calendar copies. Removing a project leaves its separate calendar drafts in place. A new export does not silently replace an existing draft. Remove an old draft and add the updated clip when ready. Back up important exports before clearing site data.
+
+## Local companion
+
+GitHub Pages supports local video editing, the demo, browser speech, project history, exports, file-only workflows and calendar drafts. For authorized URL imports, desktop transcription, server-side AI keys, MP4 conversion or YouTube uploads, run the local edition on your computer.
+
+1. Install Node.js 24 and download this repository. Start with the project folder open in a terminal.
+2. Install FFmpeg and ffprobe on your PATH for media conversion and local speech. For link imports, install yt-dlp and its recommended runtime. For advanced transcription, install Python 3.11 and faster-whisper. Install only what you need.
+3. Run the following in PowerShell for the optional Python tools and the editor.
+
+~~~powershell
+python -m pip install -U "yt-dlp[default]" faster-whisper
+node server.mjs
+~~~
+
+Open [local Studio](http://127.0.0.1:4178/studio.html). On macOS or Linux, use python3 for the installation. The server accepts loopback connections only. Keep the terminal open during processing. Stop it with Ctrl+C.
+
+Use only authorized material. YouTube, Twitch and Kick support depends on upstream availability, formats and the installed tools. Links may fail for live, restricted or unsupported content. No browser cookies or account sessions are imported. The source file limit is 4 GB and browser storage must have room for the media. Use a matching file if link import is unavailable. Live workflows capture segments while the editor remains open. Slow processing or a stream ending can leave gaps. Restart recovery reruns an interrupted file-only workflow from its source.
+
+### Speech, ranking and editing
+
+- Browser Whisper downloads a model on demand and works on files up to ten minutes and 200 MB. Advanced local models download on first use and run on the CPU. Fast scanning tests louder minute-long windows at intervals across the recording. Use **Transcribe range** to fill in another section. A full scan can take considerable time.
+- Word times come from the speech engine when available. Handwritten and imported caption text uses evenly divided cue times. Pause removal follows caption gaps. The swear filter uses a small English and Tagalog word list. Review timing and errors before posting.
+- Face following uses the browser's FaceDetector where supported. Center crop or manual facecam placement is available otherwise. Fonts use local installations. MP4 is preferred in Studio. If the browser produces WebM, the companion converts it with FFmpeg. Keep the tab visible throughout real-time recording.
+- Optional AI providers use GROQ_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY in the local server environment. Set a corresponding provider model variable such as GROQ_MODEL to override a default. Restart the server and choose a provider. Only the selected transcript excerpts and their IDs go to the provider. Check charges and data policies before enabling this option.
+
+### YouTube setup
+
+Enable YouTube Data API v3 in your Google Cloud project and create a [Desktop OAuth client](https://developers.google.com/identity/protocols/oauth2/native-app). In local Studio, open **Automation**, select your client JSON, choose **Connect YouTube**, then authorize the intended channel on Google. Never commit the client JSON. The server requests only the upload scope and holds authorization in memory. Disconnect or stop the server to clear its session.
+
+Start with **Prepare files only** and **Save dates only**. To send videos, check the audience, metadata, visibility, upload limits and the confirmation. **Scheduled** submits a private video with a future release time. For delayed submission, leave the local edition running, connected and awake. Missed times require rescheduling. Auto-post starts disabled. Enabling it authorizes the selected public release rules for later batch exports. Review the uploads log and YouTube Studio before retrying a failed transfer. Duplicate checks cover recorded clip IDs in this browser. A new import creates new IDs. Account quotas and [Google's upload restrictions](https://developers.google.com/youtube/v3/docs/videos/insert) apply.
+
+## Quick editor
+
+
 
 Click **Find clips** on the built-in sunset demo for a quick test. No sign-in or API key is required.
 
@@ -17,7 +65,7 @@ Click **Find clips** on the built-in sunset demo for a quick test. No sign-in or
 | YouTube video, Short or stream replay | Choose **YouTube**. Pair its URL with your original file or a copy of [your upload from YouTube Studio](https://support.google.com/youtube/answer/56100). |
 | YouTube link with SRT or WebVTT | Pair the link with timed subtitles. Review the suggested moments using **Watch** links, then **Attach matching video** for video export. The plan uses the last cue as its end time. Check that the video and captions use the same timeline. |
 
-Splicewing processes media you supply. It does not extract video from YouTube or publish to your channel. Use footage you own or have permission to edit. The browser keeps the project in memory. Opening another source or reloading clears the edit.
+The quick editor processes media you supply. It does not extract video from YouTube or publish to your channel. Use footage you own or have permission to edit. The quick editor keeps the project in memory. Opening another source or reloading clears the edit.
 
 1. Choose a target length and up to eight clips. **Auto** adapts to available time. **Frame for Shorts** selects 720 × 1280. Adjust the horizontal crop with **Position**.
 2. Import subtitles or enable **Generate missing captions** to transcribe an uncaptioned file locally. To approve a draft first, use **Transcribe speech** in the caption panel. Check names, timing and spelling.
@@ -55,7 +103,7 @@ Open [the local editor](http://127.0.0.1:4178/), enable **Rank with Groq** and u
 
 Stop the server with Ctrl+C. Remove the key from the shell with Remove-Item Env:GROQ_API_KEY in PowerShell or unset GROQ_API_KEY in Bash.
 
-## Processing and limits
+## Quick editor limits
 
 - The speech option downloads [Transformers.js](https://github.com/huggingface/transformers.js) and [Whisper Tiny](https://huggingface.co/onnx-community/whisper-tiny) on first use. Audio is decoded locally. To limit memory use, waveform analysis and transcription accept videos up to 200 MB and ten minutes. Longer recordings use sparse scene samples and any supplied captions. SRT and VTT imports accept up to 3,000 cues and 2 MB.
 - Tab capture requires a supported desktop browser and permission. It stops at 20 minutes or roughly 256 MB. For longer streams, open a saved recording. Some sharing modes provide video only.
@@ -67,9 +115,9 @@ Stop the server with Ctrl+C. Remove the key from the shell with Remove-Item Env:
 Run the editor with node server.mjs. The key is optional. No build step is required.
 
 ~~~sh
-node --test tests/clips.cjs tests/automation.cjs
+node --test tests/clips.cjs tests/automation.cjs tests/production.cjs
 npm install --prefix ../splicewing-checks --ignore-scripts playwright-core@1.58.2
 NODE_PATH=../splicewing-checks/node_modules CHROME_BIN="$(command -v google-chrome)" node --test tests/*.cjs
 ~~~
 
-The browser suite uses synthetic footage, a simulated display picker and a mock Groq response. It exercises actual browser recording, clip planning, audio exclusion, subtitle timing, cancellation and ZIP output. A [separate speech check](https://github.com/404MigzNotFound/splicewing/actions/workflows/speech.yml) generates synthetic speech and runs the real transcription model.
+The browser suite uses synthetic footage, a simulated display picker and a mock Groq response. It exercises actual browser recording, clip planning, audio exclusion, subtitle timing, cancellation, project recovery, recaps, countdowns, draft scheduling and ZIP output. YouTube upload tests simulate the API and never publish a video. A [separate speech check](https://github.com/404MigzNotFound/splicewing/actions/workflows/speech.yml) generates synthetic speech and runs the real transcription model.

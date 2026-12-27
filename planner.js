@@ -38,6 +38,20 @@ export function candidates({duration,captions,signals=[],flags=[],count,seconds}
   const available=ranges.reduce((sum,r)=>sum+r.end-r.start,0)
   const target=seconds?clamp(seconds,1,180):clamp(Math.floor(available/count),3,45)
   const rows=cleanCaptions(captions,flags).filter(c=>c.text.trim()).sort((a,b)=>a.start-b.start)
+  // The source can have a full day of loudness samples. Binary search
+  // the sorted streams instead of rescanning the recording per window.
+  const ordered=signals.slice().sort((a,b)=>a.at-b.at)
+  let maxEnd=0
+  const ends=rows.map(row=>maxEnd=Math.max(maxEnd,row.end))
+  function lower(n,test){
+    let lo=0,hi=n
+    while(lo<hi){
+      const mid=(lo+hi)>>1
+      if(test(mid))hi=mid
+      else lo=mid+1
+    }
+    return lo
+  }
   const pool=[]
   for(const range of ranges){
     const span=range.end-range.start
@@ -50,22 +64,38 @@ export function candidates({duration,captions,signals=[],flags=[],count,seconds}
     // A bounded grid also covers long recordings with sparse captions.
     const step=Math.max(size/2,span/320)
     for(let i=1;range.start+i*step<latest;i++)add(range.start+i*step)
-    for(const c of rows)if(c.start>=range.start&&c.start<range.end){
+    const stride=Math.max(1,Math.ceil(rows.length/4200))
+    for(let k=0;k<rows.length;k+=stride){
+      const c=rows[k]
+      if(c.start<range.start||c.start>=range.end)continue
       add(c.start-.12)
       add(c.end-size+.08)
     }
-    for(const s of signals)if(s.at>=range.start&&s.at<range.end)add(s.at-size*.35)
+    // Keep the strongest local peaks at roughly uniform temporal spacing.
+    const buckets=new Map()
+    for(const s of ordered){
+      if(s.at<range.start||s.at>=range.end)continue
+      const index=Math.floor((s.at-range.start)/Math.max(1,span/1500))
+      const best=buckets.get(index)
+      if(!best||(s.motion||0)+(s.energy||0)>(best.motion||0)+(best.energy||0))buckets.set(index,s)
+    }
+    for(const s of buckets.values())add(s.at-size*.35)
     for(const start of starts){
       let end=Math.min(range.end,start+size)
-      const nearby=rows.filter(c=>c.end>start&&c.start<end)
+      const nearby=[]
+      for(let j=lower(ends.length,i=>ends[i]>start);j<rows.length&&rows[j].start<end;j++){
+        if(rows[j].end>start)nearby.push(rows[j])
+      }
       const complete=nearby.filter(c=>c.end<=end&&c.end>=start+size*.78&&/[.!?…]$/.test(c.text.trim())).at(-1)
       if(complete)end=complete.end
       const window={start,end}
       const words=nearby.filter(c=>overlaps(c,window)).map(c=>c.text.trim()).join(' ').slice(0,550)
       const tokens=words.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]
-      const events=signals.filter(e=>e.at>=start&&e.at<end)
-      const motion=Math.max(0,...events.map(e=>e.motion||0))
-      const energy=Math.max(0,...events.map(e=>e.energy||0))
+      let motion=0,energy=0
+      for(let j=lower(ordered.length,i=>ordered[i].at>=start);j<ordered.length&&ordered[j].at<end;j++){
+        motion=Math.max(motion,ordered[j].motion||0)
+        energy=Math.max(energy,ordered[j].energy||0)
+      }
       const variety=Math.min(1,new Set(tokens).size/Math.max(6,(end-start)*2))
       const hook=/\?|\b(how|why|watch|imagine|secret|wait|paano|bakit|ganito|look|finally)\b/i.test(words.slice(0,110))
       const boundary=nearby.some(c=>c.start<start&&c.end>start)||nearby.some(c=>c.start<end&&c.end>end)

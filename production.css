@@ -126,3 +126,6 @@ progress{margin:18px 0 0;width:100%;accent-color:var(--acid)}
   .grid label{font-size:12px}
   main{margin-top:14px}
 }
+#sampleCanvas{display:block;margin:12px auto;max-width:100%;max-height:350px;border-radius:10px}
+#sampleName{color:var(--low);font-size:12px}
+#titleIdeas button{font-size:12px;text-align:left;overflow-wrap:anywhere}
